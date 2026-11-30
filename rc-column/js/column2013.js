@@ -1,15 +1,16 @@
 /**
  * Rectangular reinforced-concrete column.
  * Code of Practice for Structural Use of Concrete 2013 (2020 Edition),
- * clauses 6.2.1 and 9.5, with the April 2024 Figure 9.5 details.
+ * clauses 4.2.4.1, 6.1.2.5, 6.2.1 and 9.5.
  * Clause numbers below are citations only.
  *
  * The February 2022 amendment adds plain-concrete linings at clause 6.2.3.
  * The June 2023 amendment does not change these column clauses.
- * Neither is used here.
+ * The April 2024 amendment adds Figure 9.5(g), (h) and (i).
+ * The 135° hook requirement is clause 9.5.2.2, not those figures.
  */
 
-import { STEEL_FACTOR, ES, barArea, concreteShearStress } from "../../rc-beam/js/cop2013.js";
+import { STEEL_FACTOR, ES, barArea, concreteShearStress, minimumShearStress } from "../../rc-beam/js/cop2013.js";
 
 export const BAR_DIAMETERS = [12, 16, 20, 25, 32, 40];
 export const EPS_CU = 0.0035;
@@ -130,6 +131,22 @@ export function momentCapacity(section, axialN) {
   return best;
 }
 
+/**
+ * Clause 6.1.2.5(c). As is longitudinal reinforcement in tension at this
+ * axial force. A bar beyond mid-depth is omitted while its strain stays compressive.
+ */
+export function tensionReinforcementArea(section, fcu, fy, axialN) {
+  if (!(axialN >= 0)) return 0;
+  const capacity = momentCapacity({ ...section, fcu, fy }, axialN);
+  if (!capacity) return 0;
+  const state = sectionAtNeutralAxis({ ...section, fcu, fy, x: capacity.x });
+  let area = 0;
+  for (let i = 0; i < state.steel.length; i += 1) {
+    if (state.steel[i].strain < -1e-10) area += section.bars[i].area;
+  }
+  return area;
+}
+
 function num(value) {
   if (value === "" || value == null) return NaN;
   return Number(value);
@@ -190,9 +207,8 @@ function arrangementFits({ b, h, cover, linkDia, phi, hagg, nH, nB }) {
   const clearH = alongH - phi;
   const within150 = alongB <= 150 + 1e-9 && alongH <= 150 + 1e-9;
   const clearOk = clearB + 1e-9 >= clear && clearH + 1e-9 >= clear;
-  const lapB = nH * phi <= 0.4 * b + 1e-9;
-  const lapH = (2 + nB) * phi <= 0.4 * h + 1e-9;
-  if (!within150 || !clearOk || !lapB || !lapH) return null;
+  // 8.7.2 / 9.5.1: 100% laps at one section are a warning, not a reason to reject the arrangement.
+  if (!within150 || !clearOk) return null;
   const area = barArea(phi);
   const count = 2 * nH + 2 * nB;
   const asc = count * area;
@@ -256,13 +272,16 @@ function applyMinimumEccentricity(mx, my, h, b, axialKn) {
 
 function buildActions(data, k, dPrime) {
   const axialN = data.nKn * 1000;
-  const both = data.bendBoth;
   const smaller = Math.min(data.b, data.h);
   const appliedX = data.x.m2 > 1e-9;
   const appliedY = data.y.m2 > 1e-9;
   const axialOnly = !appliedX && !appliedY && !data.induceX && !data.induceY;
+  // Table 6.13 note: b is the smaller side. Clause 6.2.1.3(f) uses the
+  // dimension in that plane only when bending is already significant about both axes.
+  // Clauses 6.2.1.3(d) and (e) do not switch b to the larger side.
+  const betaBFor = (depth) => (data.significantBoth ? depth : smaller);
   const addOf = (le, depth) => {
-    const betaB = both ? depth : smaller;
+    const betaB = betaBFor(depth);
     const beta = betaDeflection(le, betaB);
     const au = beta * k * depth;
     const madd = data.nKn * au / 1000;
@@ -293,6 +312,73 @@ function classifyAxis(braced, top, bottom, lo, depth, limit) {
 
 function describeEnds(top, bottom) {
   return `top ${top}, bottom ${bottom}`;
+}
+
+function nominalCoverCheck(data) {
+  const pass = data.cover + 1e-9 >= data.hagg;
+  return {
+    id: "cover-nominal",
+    pass,
+    clause: "4.2.4.1(c)",
+    detail: `Nominal cover is ${fmt(data.cover, 0)} mm and the aggregate size is ${fmt(data.hagg, 0)} mm.`,
+  };
+}
+
+function mainBarCoverCheck(data, phi) {
+  const provided = data.cover + data.linkDia;
+  return {
+    id: "cover-bar",
+    pass: provided + 1e-9 >= phi,
+    clause: "4.2.4.1(b)",
+    detail: `Cover to a main bar is nominal cover plus the link diameter, ${fmt(provided, 0)} mm, against a ${fmt(phi, 0)} mm bar.`,
+  };
+}
+
+/** 8.7.2 and 9.5.1: 100% laps at one section, summed bar diameters in one layer. */
+function lapWarning(item, b, h) {
+  const faces = [
+    { name: "each face across b", sum: item.nH * item.phi, breadth: b },
+    { name: "each face across h", sum: (2 + item.nB) * item.phi, breadth: h },
+  ].filter((face) => face.sum > 0.4 * face.breadth + 1e-9);
+  if (!faces.length) return null;
+  const detail = faces
+    .map((face) => `${face.name} sums to ${fmt(face.sum, 0)} mm, and 40% of ${fmt(face.breadth, 0)} mm is ${fmt(0.4 * face.breadth, 0)} mm`)
+    .join("; ");
+  return {
+    clause: "8.7.2 / 9.5.1",
+    text: `Lapping every bar at one section is limited to a sum of diameters, in a particular layer, of 40% of the breadth. ${detail}. Stagger the laps or use mechanical couplers. Clause 9.5.1(c) allows the longitudinal steel at laps to reach 10%. The 6% limit away from laps still applies.`,
+  };
+}
+
+function evaluateArrangement(data, item, k) {
+  const local = buildActions(data, k, item.dPrime);
+  const nuz = axialCapacity(data.b, data.h, item.asc, data.fcu, data.fy);
+  if (local.axialN > nuz + 1) return null;
+  const demand = resolveDemand(data, local, item);
+  const section = demand.axis === "x" ? item.aboutX : item.aboutY;
+  const capacity = momentCapacity({ ...section, fcu: data.fcu, fy: data.fy }, local.axialN);
+  if (!capacity || !Number.isFinite(capacity.m) || Math.abs(capacity.m) + 1e-6 < demand.moment * 1e6) return null;
+  return { item, local, nuz, demand, capacity };
+}
+
+/**
+ * Equation 6.49 for this arrangement. K does not depend on the moment,
+ * so the value is closed-form. Clause 6.2.1.3(a) still allows K = 1.
+ */
+function arrangementK(data, item, axialN, useK) {
+  if (!useK) return 1;
+  const nuz = axialCapacity(data.b, data.h, item.asc, data.fcu, data.fy);
+  const nbal = balancedLoad(data, item.dPrime);
+  return reductionK(nuz, nbal, axialN);
+}
+
+function selectArrangement(data, pool, useK) {
+  const axialN = data.nKn * 1000;
+  for (const item of pool) {
+    const chosen = evaluateArrangement(data, item, arrangementK(data, item, axialN, useK));
+    if (chosen) return chosen;
+  }
+  return null;
 }
 
 export function designColumn(input) {
@@ -383,11 +469,18 @@ export function designColumn(input) {
     && (majorDepth / smaller >= 3 - 1e-9 || majorLe / majorDepth > 20);
   data.induceX = induceMinor && !majorIsX;
   data.induceY = induceMinor && majorIsX;
-  data.bendBoth = (Math.max(data.mx1, data.mx2) > 1e-9 && Math.max(data.my1, data.my2) > 1e-9) || induceMinor;
+  data.significantBoth = Math.max(data.mx1, data.mx2) > 1e-9 && Math.max(data.my1, data.my2) > 1e-9;
   if (induceMinor) {
+    const deep = majorDepth / smaller >= 3 - 1e-9;
+    const long = majorLe / majorDepth > 20;
     notes.push({
-      clause: majorDepth / smaller >= 3 ? "6.2.1.3(e)" : "6.2.1.3(d)",
-      text: "The section is designed for biaxial bending, with no initial moment about the minor axis other than the moment from slenderness.",
+      clause: deep && long ? "6.2.1.3(d) / 6.2.1.3(e)" : deep ? "6.2.1.3(e)" : "6.2.1.3(d)",
+      text: "There is no initial moment about the minor axis. The additional moment about that axis is included, and the section is checked by the biaxial method. The deflection factor uses the smaller side.",
+    });
+  } else if (slenderSomewhere && data.significantBoth) {
+    notes.push({
+      clause: "6.2.1.3(f)",
+      text: "Bending is significant about both axes, so the deflection factor uses the section dimension in the plane being considered.",
     });
   }
 
@@ -401,9 +494,13 @@ export function designColumn(input) {
       : `Slender about ${[x.slender ? "x" : null, y.slender ? "y" : null].filter(Boolean).join(" and ")}.`,
   });
 
-  let k = 1;
-  let chosen = null;
-  let actions = null;
+  checks.push(nominalCoverCheck(data));
+  addStep(steps, "Cover", "c", data.cover, 0, "mm", "4.2.4.1(c)", "Nominal cover, compared with the aggregate size");
+  notes.push({
+    clause: "Table 4.2",
+    text: "Nominal cover for durability depends on the exposure condition. No exposure class is entered, so Table 4.2 is not applied.",
+  });
+
   const pool = candidates(data);
   if (!pool.length) {
     checks.push({
@@ -415,54 +512,22 @@ export function designColumn(input) {
     return { ok: false, checks, notes, steps, input: data };
   }
 
-  const trySelect = (factor) => {
-    const trial = buildActions(data, factor, pool[0].dPrime);
-    let pick = null;
-    for (const item of pool) {
-      const local = buildActions(data, factor, item.dPrime);
-      const nuz = axialCapacity(data.b, data.h, item.asc, data.fcu, data.fy);
-      if (local.axialN > nuz + 1) continue;
-      const demand = resolveDemand(data, local, item);
-      const section = demand.axis === "x" ? item.aboutX : item.aboutY;
-      const capacity = momentCapacity({ ...section, fcu: data.fcu, fy: data.fy }, local.axialN);
-      if (!capacity || !Number.isFinite(capacity.m) || Math.abs(capacity.m) + 1e-6 < demand.moment * 1e6) continue;
-      pick = { item, local, nuz, demand, capacity };
-      break;
-    }
-    return pick || { item: null, local: trial, nuz: null, demand: null, capacity: null };
-  };
-
-  if (!slenderSomewhere && !induceMinor) {
-    chosen = trySelect(1);
-    actions = chosen.local;
-  } else {
-    for (let pass = 0; pass < 8; pass += 1) {
-      chosen = trySelect(k);
-      if (!chosen.item) break;
-      const nbal = balancedLoad(data, chosen.item.dPrime);
-      const next = reductionK(chosen.nuz, nbal, chosen.local.axialN);
-      actions = chosen.local;
-      if (Math.abs(next - k) < 0.01) {
-        k = next;
-        chosen = trySelect(k);
-        actions = chosen.local;
-        break;
-      }
-      k = next;
-    }
-    if (!chosen?.item) {
+  const useK = slenderSomewhere || induceMinor;
+  let chosen = selectArrangement(data, pool, useK);
+  if (!chosen && useK) {
+    const fallback = selectArrangement(data, pool, false);
+    if (fallback) {
       notes.push({
-        clause: "Eq. 6.49",
+        clause: "6.2.1.3(a)",
         text: "K is taken as 1. Clause 6.2.1.3(a) allows that value, and it is conservative.",
       });
-      k = 1;
-      chosen = trySelect(1);
-      actions = chosen.local;
+      chosen = fallback;
     }
   }
 
-  if (!chosen?.item) {
-    const probe = actions || buildActions(data, 1, pool[pool.length - 1].dPrime);
+  if (!chosen) {
+    const probeItem = pool[pool.length - 1];
+    const probe = buildActions(data, arrangementK(data, probeItem, data.nKn * 1000, useK), probeItem.dPrime);
     recordActionSteps(steps, data, probe);
     checks.push({
       id: "capacity",
@@ -474,7 +539,7 @@ export function designColumn(input) {
   }
 
   const { item, nuz, demand, capacity } = chosen;
-  actions = chosen.local;
+  const actions = chosen.local;
   const nbal = balancedLoad(data, item.dPrime);
   recordActionSteps(steps, data, actions);
   addStep(steps, "Axial capacity", "Asc", item.asc, 0, "mm²", "Eq. 6.50", `${item.count}T${item.phi}`);
@@ -503,18 +568,41 @@ export function designColumn(input) {
   const svDetail = Math.min(12 * item.phi, smaller, 400);
   const legsX = 2 + crosstieLegs(item.nH);
   const legsY = 2 + crosstieLegs(2 + item.nB);
-  const shear = shearCheck(data, item, actions, demand, legsX, legsY, svDetail);
+  const shear = shearCheck(data, item, actions, legsX, legsY, svDetail);
   const sv = shear.sv;
-  addStep(steps, "Reinforcement", "ρ", rho * 100, 2, "%", "9.5.1", `${item.count}T${item.phi}, ${item.nH} bars on each face across b and ${item.nB} intermediate bars on each side`);
+  const sideWord = item.nB === 1 ? "bar" : "bars";
+  const layout = `${item.nH} bars on each face across b, ${item.nB} intermediate ${sideWord} on each side`;
+  addStep(steps, "Cover", "c+φv", data.cover + data.linkDia, 0, "mm", "4.2.4.1(b)", "Nominal cover plus the link diameter, compared with the main-bar diameter");
+  addStep(steps, "Reinforcement", "ρ", rho * 100, 2, "%", "9.5.1", `${item.count}T${item.phi}, ${layout}`);
   addStep(steps, "Links", "φv,min", Math.max(6, item.phi / 4), 1, "mm", "9.5.2.1", "The greater of 6 mm and one-quarter of the largest longitudinal bar");
-  addStep(steps, "Links", "sv", sv, 0, "mm", shear.clause, shear.detail);
+  addStep(steps, "Links", "sv", sv, 0, "mm", shear.clause, shear.stepDetail);
+  for (const plane of [shear.x, shear.y]) {
+    addStep(steps, "Shear", `V${plane.axis}`, plane.shearKn, 2, "kN", "6.2.1.4(e)", plane.axis === "x" ? "Shear paired with Mx and h" : "Shear paired with My and b");
+    addStep(steps, "Shear", `v${plane.axis}`, plane.v, 3, "N/mm²", "6.1.2.5(a)", `Compared with vmax ${fmt(plane.vmax, 2)} N/mm²`);
+    addStep(steps, "Shear", `As${plane.axis}`, plane.as, 0, "mm²", "6.1.2.5(c)", "Longitudinal bars in tension on this plane. Bars still in compression are excluded.");
+    if (!plane.exempt) {
+      addStep(steps, "Shear", `vc′${plane.axis}`, plane.vcPrime, 3, "N/mm²", "6.1.2.5(k)", "vc with the axial enhancement. Vh/M is not taken above 1.");
+      if (plane.stress != null) {
+        addStep(steps, "Shear", `vr${plane.axis}`, plane.vr, 3, "N/mm²", "Table 6.2 note 2", data.fcu <= 40 ? "fcu ≤ 40, so vr = 0.4" : "0.4 (fcu/40)^(2/3), with fcu not taken above 80");
+      }
+    }
+  }
+  checks.push(mainBarCoverCheck(data, item.phi));
   checks.push({
     id: "links",
     pass: data.linkDia + 1e-9 >= Math.max(6, item.phi / 4) && sv > 0,
-    clause: "9.5.2",
-    detail: `T${data.linkDia} closed links at ${fmt(sv, 0)} mm. Corners and alternate bars are restrained. Centre spacing is kept to 150 mm. Hooks are at least 135°, including Figure 9.5(g), (h) and (i) from the April 2024 amendment.`,
+    clause: "9.5.2.1",
+    detail: `T${data.linkDia} closed links at ${fmt(sv, 0)} mm. The diameter is at least the greater of 6 mm and one-quarter of the largest longitudinal bar.`,
+  });
+  checks.push({
+    id: "link-restraint",
+    pass: true,
+    clause: "9.5.2.2",
+    detail: "No bar in a compression zone is more than 150 mm from a restrained bar. The closed link restrains the corners and alternate bars are tied. Centre spacing is kept to 150 mm. Hooks turn through at least 135°. Figure 9.5(g), (h) and (i), added in April 2024, are arrangement details and are not the source of the hook rule.",
   });
   checks.push(shear.check);
+  const laps = lapWarning(item, data.b, data.h);
+  if (laps) notes.push(laps);
   if (demand.biaxial) {
     notes.push({
       clause: "6.2.1.4(d)",
@@ -547,6 +635,8 @@ export function designColumn(input) {
       sideExtras: item.nB,
       area: item.asc,
       rho,
+      dPrime: item.dPrime,
+      layout,
     },
     links: { diameter: data.linkDia, spacing: sv, legsX, legsY },
     capacity: { nuz, nbal, x: capacity.x, m: Math.abs(capacity.m), moment: demand.moment, axis: demand.axis },
@@ -614,53 +704,74 @@ function recordActionSteps(steps, data, actions) {
   }
 }
 
-function tensionArea(section) {
-  return section.bars.reduce((sum, bar) => {
-    if (bar.y > section.depth / 2 + 1e-9) return sum + bar.area;
-    if (Math.abs(bar.y - section.depth / 2) <= 1e-9) return sum + bar.area / 2;
-    return sum;
-  }, 0);
-}
-
-function shearCheck(data, item, actions, demand, legsX, legsY, svDetail) {
-  const axis = demand.axis;
+function shearPlane(data, item, actions, axis, legs) {
   const depth = axis === "x" ? data.h : data.b;
   const width = axis === "x" ? data.b : data.h;
   const section = axis === "x" ? item.aboutX : item.aboutY;
-  const moment = Math.max(demand.moment, 0);
-  const shearKn = axis === "x" ? data.vx : data.vy;
+  const moment = Math.max(axis === "x" ? actions.x.design : actions.y.design, 0);
+  const shearKn = Math.max(axis === "x" ? data.vx : data.vy, 0);
   const d = depth - item.dPrime;
   const e = data.nKn > 0 ? (moment / data.nKn) * 1000 : Infinity;
-  const v = d > 0 ? (shearKn * 1000) / (width * d) : Infinity;
+  const v = d > 0 && width > 0 ? (shearKn * 1000) / (width * d) : Infinity;
   const vmax = Math.min(0.8 * Math.sqrt(data.fcu), 7);
-  const exempt = e <= 0.6 * depth + 1e-9 && v <= vmax + 1e-9;
-  const as = tensionArea(section);
-  const concrete = concreteShearStress(data.fcu, as, width, d, true);
+  const as = tensionReinforcementArea(section, data.fcu, data.fy, actions.axialN);
+  const concrete = concreteShearStress(data.fcu, as, width, Math.max(d, 0), true);
+  const vr = minimumShearStress(data.fcu).vr;
   const vhOverM = moment > 1e-9 ? Math.min(1, (shearKn * depth) / (moment * 1000)) : 1;
   const vcPrime = concrete.vc + 0.6 * (actions.axialN / (data.b * data.h)) * vhOverM;
-  const legs = axis === "x" ? legsX : legsY;
-  const asv = legs * barArea(data.linkDia);
-  let sv = svDetail;
-  let clause = "9.5.2.1";
-  let detail = `Least of 12φ, the lesser side and 400 mm.`;
-  if (!exempt && v > vcPrime && v <= vmax) {
-    const asvPerS = (width * (v - vcPrime)) / (STEEL_FACTOR * data.fyv);
-    const svShear = asv / asvPerS;
-    sv = Math.min(sv, svShear);
-    clause = "6.1.2.5 / Eq. 6.22";
-    detail = `v exceeds vc′. Spacing also satisfies Asv/sv for ${legs} legs.`;
+  const exempt = e <= 0.6 * depth + 1e-9 && v <= vmax + 1e-9;
+  let stress = null;
+  let asvPerS = null;
+  if (!exempt && v > vcPrime && v <= vmax + 1e-9) {
+    stress = Math.max(v - vcPrime, vr);
+    asvPerS = (width * stress) / (STEEL_FACTOR * data.fyv);
   }
-  sv = Math.floor(sv / 5) * 5;
-  const pass = v <= vmax + 1e-9 && sv > 0;
-  const check = {
-    id: "shear",
-    pass,
-    clause: exempt ? "6.2.1.4(e)(ii)" : "6.2.1.4(e) / Eq. 6.22",
-    detail: exempt
-      ? `M/N = ${fmt(e, 1)} mm, not above 0.6h = ${fmt(0.6 * depth, 1)} mm, and v = ${fmt(v, 3)} N/mm² is within ${fmt(vmax, 2)} N/mm². No further shear check.`
-      : `v = ${fmt(v, 3)} N/mm², vc′ = ${fmt(vcPrime, 3)} N/mm², vmax = ${fmt(vmax, 2)} N/mm². Vh/M is not taken above 1.`,
+  return {
+    axis, depth, width, d, moment, shearKn, e, v, vmax, as,
+    vc: concrete.vc, vr, vhOverM, vcPrime, exempt, stress, asvPerS, legs,
   };
-  return { sv, clause, detail, check, v, vcPrime, vmax, exempt, e };
+}
+
+function planeSentence(plane) {
+  const name = plane.axis === "x" ? "Vx with Mx and h" : "Vy with My and b";
+  if (plane.v > plane.vmax + 1e-9) {
+    return `${name}: v = ${fmt(plane.v, 3)} N/mm² exceeds ${fmt(plane.vmax, 2)} N/mm².`;
+  }
+  if (plane.exempt) {
+    return `${name}: M/N = ${fmt(plane.e, 1)} mm does not exceed 0.6 × ${fmt(plane.depth, 0)} mm, and v = ${fmt(plane.v, 3)} N/mm² is within ${fmt(plane.vmax, 2)} N/mm².`;
+  }
+  if (plane.stress != null) {
+    return `${name}: v = ${fmt(plane.v, 3)} N/mm², vc′ = ${fmt(plane.vcPrime, 3)} N/mm². Links use max(v − vc′, vr = ${fmt(plane.vr, 3)}) = ${fmt(plane.stress, 3)} N/mm².`;
+  }
+  return `${name}: v = ${fmt(plane.v, 3)} N/mm² does not exceed vc′ = ${fmt(plane.vcPrime, 3)} N/mm².`;
+}
+
+function shearCheck(data, item, actions, legsX, legsY, svDetail) {
+  const x = shearPlane(data, item, actions, "x", legsX);
+  const y = shearPlane(data, item, actions, "y", legsY);
+  let sv = svDetail;
+  for (const plane of [x, y]) {
+    if (!(plane.asvPerS > 0)) continue;
+    const asv = plane.legs * barArea(data.linkDia);
+    sv = Math.min(sv, asv / plane.asvPerS);
+  }
+  sv = Math.floor((sv + 1e-9) / 5) * 5;
+  const over = x.v > x.vmax + 1e-9 || y.v > y.vmax + 1e-9;
+  const pass = !over && sv > 0 && Number.isFinite(x.v) && Number.isFinite(y.v);
+  const linked = x.stress != null || y.stress != null;
+  const clause = over
+    ? "6.1.2.5(a)"
+    : x.exempt && y.exempt
+      ? "6.2.1.4(e)(ii)"
+      : linked
+        ? "Table 6.2 / 6.2.1.4(e)"
+        : "6.2.1.4(e)";
+  const detail = `${planeSentence(x)} ${planeSentence(y)}`;
+  const stepDetail = linked
+    ? "The tighter of the detailing limit and the shear spacing on each plane."
+    : "Least of 12φ, the lesser side and 400 mm.";
+  const check = { id: "shear", pass, clause, detail };
+  return { sv, clause, detail, stepDetail, check, x, y, v: Math.max(x.v, y.v), vmax: x.vmax };
 }
 
 function readInput(input) {
