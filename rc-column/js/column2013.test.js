@@ -11,6 +11,7 @@ import {
   minimumEccentricity,
   sectionAtNeutralAxis,
   momentCapacity,
+  tensionReinforcementArea,
 } from "./column2013.js";
 
 function close(actual, expected, tolerance, label) {
@@ -134,4 +135,226 @@ test("members outside the column rules are refused", () => {
   const grade = designColumn({ ...EXAMPLE, fcu: 70 });
   assert.equal(grade.ok, false);
   assert.equal(grade.checks[0].id, "input");
+  const bracedFree = designColumn({ ...EXAMPLE, xTop: 4 });
+  assert.equal(bracedFree.ok, false);
+  assert.match(bracedFree.checks[0].detail, /Table 6.11/);
+});
+
+test("an unbraced slender column adds the whole additional moment at the end", () => {
+  const result = designColumn({
+    b: 400, h: 400, cover: 35, linkDia: 10, hagg: 20,
+    fcu: 35, fy: 500, fyv: 500, lo: 3500, n: 600,
+    mx2: 30, mx1: 10, my2: 0, my1: 0,
+    xBraced: "unbraced", yBraced: "unbraced", xTop: 1, xBottom: 1, yTop: 1, yBottom: 1,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(result.short, false);
+  assert.equal(result.input.x.beta, 1.2);
+  close(result.input.x.le, 4200, 1e-9, "lex");
+  close(result.input.x.ratio, 10.5, 1e-9, "lex/h");
+  assert.equal(result.actions.x.mi, null);
+  const beta = (4200 / 400) ** 2 / 2000;
+  close(result.actions.x.beta, beta, 1e-12, "βa");
+  close(result.actions.x.madd, 600 * beta * 400 / 1000, 1e-6, "Madd");
+  close(result.actions.x.design, 30 + result.actions.x.madd, 1e-6, "unbraced end");
+  assert.equal(result.actions.y.design, 0);
+  assert.ok(result.notes.some((note) => note.clause === "6.2.1.3(g)"));
+});
+
+test("C50 and C60 keep the 0.8 stress-block factor", () => {
+  const bars = [{ y: 40, area: 500 }, { y: 260, area: 500 }];
+  const block = (fcu) => sectionAtNeutralAxis({ width: 300, depth: 300, bars, fcu, fy: 500, x: 200 }).block;
+  close(block(45), 180, 1e-9, "fcu 45");
+  close(block(46), 160, 1e-9, "fcu 46");
+  close(block(50), 160, 1e-9, "fcu 50");
+  close(block(60), 160, 1e-9, "fcu 60");
+  for (const fcu of [50, 60]) {
+    const result = designColumn({ ...EXAMPLE, fcu });
+    assert.equal(result.ok, true, `C${fcu} ${JSON.stringify(result.checks.filter((item) => !item.pass))}`);
+    assert.equal(result.input.fcu, fcu);
+  }
+});
+
+test("clauses 6.2.1.3(d) and (e) take βa from the smaller side", () => {
+  const deep = designColumn({
+    b: 300, h: 500, cover: 30, linkDia: 10, hagg: 20,
+    fcu: 35, fy: 500, fyv: 500, lo: 11000, n: 400,
+    mx2: 80, mx1: 20, my2: 0, my1: 0,
+    xBraced: "braced", yBraced: "braced", xTop: 3, xBottom: 3, yTop: 3, yBottom: 3,
+  });
+  assert.equal(deep.ok, true, JSON.stringify(deep.checks.filter((item) => !item.pass), null, 2));
+  const smaller = (11000 / 300) ** 2 / 2000;
+  const largerSide = (11000 / 500) ** 2 / 2000;
+  close(deep.actions.x.beta, smaller, 1e-12, "βa,x");
+  close(deep.actions.y.beta, smaller, 1e-12, "βa,y");
+  assert.ok(Math.abs(deep.actions.x.beta - largerSide) > 0.2);
+  assert.equal(deep.actions.x.betaB, 300);
+  assert.ok(deep.actions.y.madd > 0);
+  assert.equal(deep.input.y.m2, 0);
+  assert.ok(deep.notes.some((note) => note.clause === "6.2.1.3(d)"));
+  assert.ok(deep.steps.some((step) => step.symbol === "Mx′" || step.symbol === "My′"));
+
+  const wide = designColumn({
+    b: 250, h: 750, cover: 30, linkDia: 10, hagg: 20,
+    fcu: 35, fy: 500, fyv: 500, lo: 12000, n: 300,
+    mx2: 50, mx1: 0, my2: 0, my1: 0,
+    xBraced: "braced", yBraced: "braced", xTop: 3, xBottom: 3, yTop: 3, yBottom: 3,
+  });
+  assert.equal(wide.ok, true, JSON.stringify(wide.checks.filter((item) => !item.pass), null, 2));
+  close(wide.actions.x.beta, (12000 / 250) ** 2 / 2000, 1e-12, "βa for h/b = 3");
+  assert.equal(wide.actions.x.betaB, 250);
+  assert.ok(wide.actions.y.madd > 0);
+  assert.ok(wide.notes.some((note) => note.clause === "6.2.1.3(e)"));
+});
+
+test("clause 6.2.1.3(f) uses the dimension in each plane", () => {
+  const result = designColumn({
+    b: 250, h: 750, cover: 30, linkDia: 10, hagg: 20,
+    fcu: 35, fy: 500, fyv: 500, lo: 12000, n: 300,
+    mx2: 50, mx1: 0, my2: 20, my1: 0,
+    xBraced: "braced", yBraced: "braced", xTop: 3, xBottom: 3, yTop: 3, yBottom: 3,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  close(result.actions.x.beta, (12000 / 750) ** 2 / 2000, 1e-12, "βa,x");
+  close(result.actions.y.beta, (12000 / 250) ** 2 / 2000, 1e-12, "βa,y");
+  assert.equal(result.actions.x.betaB, 750);
+  assert.equal(result.actions.y.betaB, 250);
+  assert.ok(result.notes.some((note) => note.clause === "6.2.1.3(f)"));
+});
+
+test("K is taken from equation 6.49 for the arrangement in use", () => {
+  const result = designColumn({
+    b: 300, h: 300, cover: 30, linkDia: 10, hagg: 20,
+    fcu: 35, fy: 500, fyv: 500, lo: 6000, n: 1200,
+    mx2: 40, mx1: 10, my2: 0, my1: 0,
+    xBraced: "braced", yBraced: "braced", xTop: 2, xBottom: 2, yTop: 2, yBottom: 2,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  const axial = 1200 * 1000;
+  const expected = (result.capacity.nuz - axial) / (result.capacity.nuz - result.capacity.nbal);
+  assert.ok(expected < 0.9);
+  close(result.actions.k, expected, 1e-9, "K");
+  const madd = 1200 * result.actions.x.beta * result.actions.k * 300 / 1000;
+  close(result.actions.x.madd, madd, 1e-6, "Madd");
+  close(result.actions.x.design, Math.max(40, result.actions.x.mi + madd, 10 + madd / 2, 0), 1e-6, "design");
+});
+
+test("bars beyond mid-depth that stay in compression are not As", () => {
+  const bars = [
+    { y: 50, area: 800 },
+    { y: 230, area: 400 },
+    { y: 350, area: 800 },
+  ];
+  const section = { width: 300, depth: 400, bars };
+  const state = sectionAtNeutralAxis({ ...section, fcu: 35, fy: 500, x: 260 });
+  assert.ok(state.steel[1].strain > 0);
+  assert.ok(state.steel[2].strain < 0);
+  close(tensionReinforcementArea(section, 35, 500, state.n), 800, 1e-6, "As");
+  const column = designColumn({
+    ...EXAMPLE, lo: 3000, n: 2500, mx2: 30, mx1: 0, my2: 0, my1: 0,
+  });
+  assert.equal(column.ok, true, JSON.stringify(column.checks.filter((item) => !item.pass), null, 2));
+  assert.ok(column.steel.count >= 4);
+  assert.equal(column.shear.x.as, 0);
+  assert.ok(column.actions.x.design > 0);
+});
+
+test("shear is checked in both planes and links use max(v − vc′, vr)", () => {
+  const links = designColumn({
+    ...EXAMPLE, n: 250, mx2: 140, mx1: 0, my2: 90, my1: 0, vx: 350, vy: 500,
+  });
+  assert.equal(links.ok, true, JSON.stringify(links.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(links.capacity.axis, "x");
+  assert.equal(links.shear.x.moment, links.actions.x.design);
+  assert.equal(links.shear.y.moment, links.actions.y.design);
+  assert.equal(links.shear.x.exempt, false);
+  assert.equal(links.shear.y.exempt, false);
+  close(links.shear.x.stress, links.shear.x.v - links.shear.x.vcPrime, 1e-9, "x stress");
+  close(links.shear.y.stress, links.shear.y.v - links.shear.y.vcPrime, 1e-9, "y stress");
+  assert.ok(links.shear.x.stress > links.shear.x.vr);
+  assert.ok(links.shear.y.stress > links.shear.y.vr);
+  const spacing = (plane) => (plane.legs * barArea(links.links.diameter)) / plane.asvPerS;
+  assert.ok(spacing(links.shear.y) < spacing(links.shear.x));
+  const detailing = Math.min(12 * links.steel.diameter, 400, 400);
+  const sv = Math.floor((Math.min(detailing, spacing(links.shear.x), spacing(links.shear.y)) + 1e-9) / 5) * 5;
+  assert.equal(links.shear.sv, sv);
+  assert.ok(links.shear.sv < Math.floor(detailing / 5) * 5);
+  assert.equal(links.shear.check.clause, "Table 6.2 / 6.2.1.4(e)");
+
+  const minimum = designColumn({
+    ...EXAMPLE, n: 200, mx2: 100, mx1: 0, my2: 0, my1: 0, vx: 180, vy: 0,
+  });
+  assert.equal(minimum.ok, true);
+  assert.equal(minimum.shear.x.exempt, false);
+  assert.equal(minimum.shear.y.exempt, true);
+  assert.ok(minimum.shear.x.v > minimum.shear.x.vcPrime);
+  assert.ok(minimum.shear.x.v - minimum.shear.x.vcPrime < minimum.shear.x.vr);
+  close(minimum.shear.x.vr, 0.4, 1e-12, "vr");
+  close(minimum.shear.x.stress, 0.4, 1e-12, "vr governs");
+
+  const grade = designColumn({
+    ...EXAMPLE, fcu: 50, n: 200, mx2: 100, mx1: 0, my2: 0, my1: 0, vx: 200, vy: 0,
+  });
+  assert.equal(grade.ok, true);
+  const vr = 0.4 * (50 / 40) ** (2 / 3);
+  close(grade.shear.x.vr, vr, 1e-12, "vr at fcu 50");
+  assert.ok(grade.shear.x.v - grade.shear.x.vcPrime < vr);
+  close(grade.shear.x.stress, vr, 1e-12, "note 2");
+
+  const over = designColumn({
+    ...EXAMPLE, n: 300, mx2: 80, mx1: 0, my2: 0, my1: 0, vx: 40, vy: 900,
+  });
+  assert.equal(over.capacity.axis, "x");
+  assert.ok(over.shear.x.v < over.shear.x.vmax);
+  assert.ok(over.shear.y.v > over.shear.y.vmax);
+  assert.equal(over.shear.check.pass, false);
+  assert.equal(over.shear.check.clause, "6.1.2.5(a)");
+  assert.equal(over.ok, false);
+});
+
+test("cover is checked against the aggregate and the main bar, not Table 4.2", () => {
+  const aggregate = designColumn({ ...EXAMPLE, cover: 15, hagg: 20 });
+  assert.equal(aggregate.checks.find((item) => item.id === "cover-nominal").pass, false);
+  assert.equal(aggregate.checks.find((item) => item.id === "cover-bar").pass, true);
+  assert.equal(aggregate.ok, false);
+
+  const bar = designColumn({ ...EXAMPLE, cover: 5, linkDia: 6, hagg: 5 });
+  assert.equal(bar.checks.find((item) => item.id === "cover-nominal").pass, true);
+  assert.equal(bar.checks.find((item) => item.id === "cover-bar").pass, false);
+  assert.ok(bar.input.cover + bar.input.linkDia < bar.steel.diameter);
+  assert.equal(bar.ok, false);
+
+  const nominalBelowBar = designColumn({
+    b: 300, h: 450, cover: 20, linkDia: 10, hagg: 10,
+    fcu: 35, fy: 500, fyv: 500, lo: 3000, n: 2000,
+    mx2: 400, mx1: 0, my2: 0, my1: 0,
+    xBraced: "braced", yBraced: "braced", xTop: 2, xBottom: 1, yTop: 2, yBottom: 1,
+  });
+  assert.equal(nominalBelowBar.ok, true, JSON.stringify(nominalBelowBar.checks.filter((item) => !item.pass), null, 2));
+  assert.ok(nominalBelowBar.input.cover < nominalBelowBar.steel.diameter);
+  assert.ok(nominalBelowBar.input.cover + nominalBelowBar.input.linkDia >= nominalBelowBar.steel.diameter);
+  assert.equal(nominalBelowBar.checks.find((item) => item.id === "cover-bar").pass, true);
+  assert.ok(nominalBelowBar.notes.some((note) => note.clause === "Table 4.2"));
+  assert.equal(nominalBelowBar.checks.some((item) => item.clause === "Table 4.2"), false);
+  assert.equal(nominalBelowBar.checks.find((item) => item.id === "link-restraint").clause, "9.5.2.2");
+  assert.match(nominalBelowBar.checks.find((item) => item.id === "link-restraint").detail, /135°/);
+  assert.match(nominalBelowBar.checks.find((item) => item.id === "link-restraint").detail, /April 2024/);
+});
+
+test("lapping every bar at one section is a warning and the 6% cap remains", () => {
+  const result = designColumn({
+    b: 300, h: 450, cover: 25, linkDia: 8, hagg: 20,
+    fcu: 35, fy: 500, fyv: 500, lo: 3000, n: 2000,
+    mx2: 400, mx1: 0, my2: 0, my1: 0,
+    xBraced: "braced", yBraced: "braced", xTop: 2, xBottom: 1, yTop: 2, yBottom: 1,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(result.steel.diameter, 25);
+  assert.equal(result.steel.acrossB, 5);
+  assert.ok(5 * 25 > 0.4 * 300);
+  assert.ok(result.steel.rho <= 0.06 + 1e-12);
+  const note = result.notes.find((item) => item.clause === "8.7.2 / 9.5.1");
+  assert.ok(note);
+  assert.match(note.text, /10%/);
+  assert.equal(result.checks.find((item) => item.id === "steel-area").pass, true);
 });
