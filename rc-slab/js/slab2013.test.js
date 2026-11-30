@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { barArea, concreteShearStress, flexureSection } from "../../rc-beam/js/cop2013.js";
+import { crackWidthAt, crackedSection, estimatedServiceStress } from "../../rc-beam/js/torsion-sls.js";
+import {
+  designSlab,
+  oneWayActions,
+  restrainedCoefficients,
+  shearCoefficient,
+  simplySupportedCoefficients,
+} from "./slab2013.js";
+
+function close(actual, expected, tolerance, label) {
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: expected ${expected}, got ${actual}`);
+}
+
+test("equations 6.26 and 6.27 reproduce Table 6.5", () => {
+  const atOne = simplySupportedCoefficients(1);
+  close(atOne.short, 0.0625, 1e-12, "square short");
+  close(atOne.long, 0.0625, 1e-12, "square long");
+  // (1.5)^4 / (8 (1 + (1.5)^4)) = 5.0625 / 48.5 = 0.10438; the table rounds to 0.104.
+  const at15 = simplySupportedCoefficients(1.5);
+  close(at15.short, (1.5 ** 4) / (8 * (1 + 1.5 ** 4)), 1e-12, "1.5 short");
+  close(at15.long, (1.5 ** 2) / (8 * (1 + 1.5 ** 4)), 1e-12, "1.5 long");
+  close(at15.short, 0.104, 0.0005, "table 6.5 short");
+  close(at15.long, 0.046, 0.0005, "table 6.5 long");
+});
+
+test("Table 6.4 end span and the simply supported static moment", () => {
+  // F = n l, M = 0.086 F l = 0.086 n l². l = 6 m, n = 12 kN/m².
+  const end = oneWayActions("end-simple", 12, 6);
+  close(end.sag, 0.086 * 12 * 36, 1e-12, "end sagging");
+  close(end.hog, 0.086 * 12 * 36, 1e-12, "first interior hogging");
+  close(end.shear, 0.6 * 12 * 6, 1e-12, "0.6F");
+  const simple = oneWayActions("simple", 12, 6);
+  close(simple.sag, 12 * 36 / 8, 1e-12, "wl2/8");
+  close(simple.shear, 0.5 * 12 * 6, 1e-12, "wl/2");
+});
+
+test("Table 6.6 interior square panel and linear interpolation", () => {
+  const square = restrainedCoefficients("interior", 1);
+  close(square.shortPos, 0.024, 1e-12, "positive");
+  close(square.shortNeg, 0.031, 1e-12, "negative");
+  close(square.longPos, 0.024, 1e-12, "long positive");
+  close(square.longNeg, 0.032, 1e-12, "long negative");
+  // Halfway from 1.1 to 1.2: short negative (0.037 + 0.042) / 2 = 0.0395.
+  const mid = restrainedCoefficients("interior", 1.15);
+  close(mid.shortNeg, (0.037 + 0.042) / 2, 1e-12, "interpolated");
+  assert.equal(shearCoefficient("interior", 1), 0.33);
+});
+
+test("Tables 6.5 to 6.7 stop at ly/lx = 2", () => {
+  const result = designSlab({
+    kind: "two-simple", h: 200, cover: 25, lx: 4000, ly: 9000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+  });
+  assert.equal(result.ok, false);
+  const check = result.checks.find((item) => item.id === "ratio");
+  assert.equal(check.pass, false);
+  assert.equal(check.clause, "Table 6.5 / Table 6.6");
+});
+
+test("one-way slab: 200 mm, 4.5 m, 10 kN/m², T12", () => {
+  // M = 10 × 4.5² / 8 = 25.3125 kNm/m. V = 0.5 × 10 × 4.5 = 22.5 kN/m.
+  // d = 200 − 25 − 6 = 169 mm. K is small, so z = 0.95d (equation 6.10).
+  // As = M / (0.87 fy z) = 362.44 mm²/m. T12 at 250 mm gives 452.39 mm²/m.
+  const M = 10 * 4.5 ** 2 / 8;
+  const d = 169;
+  const z = 0.95 * d;
+  const asReq = (M * 1e6) / (0.87 * 500 * z);
+  const flex = flexureSection({ b: 1000, d, M, fcu: 35, fy: 500, betaB: 1 });
+  close(flex.As, asReq, 0.05, "As");
+  const result = designSlab({
+    kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  close(result.sag, M, 1e-9, "moment");
+  close(result.shearForce, 22.5, 1e-9, "shear force");
+  assert.equal(result.bottom.bars.diameter, 12);
+  assert.equal(result.bottom.bars.spacing, 250);
+  close(result.bottom.bars.area, (1000 * barArea(12)) / 250, 1e-6, "provided");
+  // v = 22.5 / 169. No links because v is below vc from Table 6.3 with the
+  // size factor allowed to fall below 1 (no shear reinforcement).
+  const vc = concreteShearStress(35, result.bottom.bars.area, 1000, d, false).vc;
+  close(result.shear.v, 22.5 / d, 1e-9, "v");
+  close(result.shear.vc, vc, 1e-9, "vc");
+  assert.ok(result.shear.v < vc);
+  assert.equal(result.shear.region, "none");
+  // fs = (2/3) fy (As,req / As,prov), βb = 1. Equation 7.2 at the soffit between bars.
+  const As = result.bottom.bars.area;
+  const fs = estimatedServiceStress(500, flex.As, As, 1);
+  const cracked = crackedSection({ b: 1000, d, As, fcu: 35 });
+  const acr = Math.hypot(125, 25 + 6) - 6;
+  const width = crackWidthAt({
+    b: 1000, h: 200, d, x: cracked.x, As, fs, aPrime: 200, acr, cmin: 25,
+  });
+  close(result.crack.fs, fs, 1e-6, "fs");
+  close(result.crack.width, width.width, 1e-6, "crack width");
+  assert.equal(result.crack.pass, true);
+  const mOverBd2 = (M * 1e6) / (1000 * d * d);
+  const factor = Math.min(2, 0.55 + (477 - fs) / (120 * (0.9 + mOverBd2)));
+  close(result.deflection.allowable, 20 * factor, 1e-6, "allowable l/d");
+  close(result.deflection.actual, 4500 / d, 1e-9, "l/d");
+  assert.equal(result.deflection.pass, true);
+  const crackCheck = result.checks.find((item) => item.id === "crack");
+  assert.equal(crackCheck.clause, "7.2.3 / Table 7.1");
+});
+
+test("a projecting cantilever longer than 1200 mm is outside clause 9.4.1", () => {
+  const result = designSlab({
+    kind: "one", place: "cantilever", h: 175, cover: 25, lx: 1500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 8,
+  });
+  const check = result.checks.find((item) => item.id === "cantilever-span");
+  assert.equal(check.pass, false);
+  assert.equal(check.clause, "9.4.1");
+  assert.equal(result.ok, false);
+});
+
+test("punching perimeters follow equations 6.42 and 6.43", () => {
+  // 300 mm square patch, V = 250 kN, d = 169 mm.
+  // u0 = 2(300+300) = 1200. Face stress = 250×10³ / (1200×169).
+  // u at 1.5d = 2(300+300) + 12×169 = 3228.
+  const result = designSlab({
+    kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    punchV: 250, punchA: 300, punchB: 300,
+  });
+  const d = 169;
+  close(result.punching.face, 250e3 / (1200 * d), 1e-9, "face");
+  close(result.punching.u, 2 * (300 + 300) + 12 * d, 1e-9, "perimeter");
+  close(result.punching.v, 250e3 / ((2 * 600 + 12 * d) * d), 1e-9, "v at 1.5d");
+  assert.ok(result.punching.v < result.punching.vc);
+  assert.equal(result.punching.pass, true);
+  const heavy = designSlab({
+    kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    punchV: 900, punchA: 300, punchB: 300,
+  });
+  assert.ok(heavy.punching.v > 2 * heavy.punching.vc);
+  assert.equal(heavy.punching.pass, false);
+  assert.equal(heavy.checks.find((item) => item.id === "punching").clause, "6.1.3.6 / 6.1.5.7");
+});

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1915">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RC Slab">
+  <meta name="description" content="One-way and two-way solid slab design to the Code of Practice for Structural Use of Concrete 2013 (2020 Edition, amended to April 2024).">
+  <title>Solid RC Slab Design</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="../rc-beam/css/app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Hong Kong CoP 2013</p>
+        <h1>Solid RC Slab Design</h1>
+        <p class="edition">One-way and two-way solid slabs · per metre width</p>
+      </div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36">
+          <rect x="4" y="8" width="28" height="20" fill="none" stroke="#1c1915" stroke-width="1.4"/>
+          <circle cx="12" cy="22" r="1.6" fill="#8f2d2d"/>
+          <circle cx="18" cy="22" r="1.6" fill="#8f2d2d"/>
+          <circle cx="24" cy="22" r="1.6" fill="#8f2d2d"/>
+        </svg>
+      </div>
+    </header>
+
+    <nav class="app-nav" aria-label="Calculators">
+      <a href="../rc-beam/">Beam</a>
+      <a href="./" aria-current="page">Slab</a>
+    </nav>
+
+    <form id="slab-form" autocomplete="off">
+      <section class="panel">
+        <h2>Section</h2>
+        <div class="grid">
+          <label class="field"><span>Thickness <i class="sym">h</i></span><span class="control"><input name="h" inputmode="decimal" value="200" required><small>mm</small></span></label>
+          <label class="field"><span>Nominal cover <i class="sym">c</i></span><span class="control"><input name="cover" inputmode="decimal" value="25"><small>mm</small></span></label>
+          <label class="field"><span>Span <i class="sym">lx</i></span><span class="control"><input name="lx" inputmode="decimal" value="4500"><small>mm</small></span></label>
+          <label class="field" data-for="two"><span>Longer span <i class="sym">ly</i></span><span class="control"><input name="ly" inputmode="decimal" value="6000"><small>mm</small></span></label>
+          <label class="field"><span>Bar diameter <i class="sym">φ</i></span><span class="control"><input name="bar" inputmode="decimal" value="12"><small>mm</small></span></label>
+          <label class="field"><span>Aggregate <i class="sym">hagg</i></span><span class="control"><input name="hagg" inputmode="decimal" value="20"><small>mm</small></span></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Materials and forces</h2>
+        <div class="grid">
+          <label class="field"><span><i class="sym">fcu</i></span><span class="control"><input name="fcu" inputmode="decimal" value="35"><small>N/mm²</small></span></label>
+          <label class="field"><span><i class="sym">fy</i></span><span class="control"><input name="fy" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
+          <label class="field"><span><i class="sym">fyv</i> links</span><span class="control"><input name="fyv" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
+          <label class="field"><span>Ultimate load <i class="sym">n</i></span><span class="control"><input name="n" inputmode="decimal" value="10"><small>kN/m²</small></span></label>
+          <label class="field wide"><span>Slab</span><select name="kind">
+            <option value="one" selected>One-way</option>
+            <option value="two-simple">Two-way, simply supported</option>
+            <option value="two-restrained">Two-way, corners restrained</option>
+          </select></label>
+          <label class="field wide" data-for="one"><span>Span</span><select name="place">
+            <option value="simple" selected>Simply supported</option>
+            <option value="end-simple">End span, simple outer support</option>
+            <option value="end-continuous">End span, continuous outer support</option>
+            <option value="interior">Interior span</option>
+            <option value="cantilever">Projecting cantilever</option>
+          </select></label>
+          <label class="field wide" data-for="panel"><span>Panel</span><select name="panel">
+            <option value="interior" selected>Interior, four edges continuous</option>
+            <option value="one-short">One short edge discontinuous</option>
+            <option value="one-long">One long edge discontinuous</option>
+            <option value="adjacent">Two adjacent edges discontinuous</option>
+            <option value="two-short">Two short edges discontinuous</option>
+            <option value="two-long">Two long edges discontinuous</option>
+            <option value="three-long">Three edges discontinuous, one long edge continuous</option>
+            <option value="three-short">Three edges discontinuous, one short edge continuous</option>
+            <option value="four-discontinuous">Four edges discontinuous</option>
+          </select></label>
+          <label class="field"><span>Service load <i class="sym">ns</i></span><span class="control"><input name="ns" inputmode="decimal" placeholder="optional"><small>kN/m²</small></span></label>
+          <label class="field"><span><i class="sym">βb</i></span><span class="control"><input name="betaB" inputmode="decimal" placeholder="optional"></span></label>
+          <label class="field wide"><span>Crack-width category</span><select name="crackCase">
+            <option value="building" selected>Building, Table 7.1 (0.3 mm)</option>
+            <option value="water">Water-retaining, Table 7.1 (0.2 mm)</option>
+          </select></label>
+          <label class="field wide" data-for="cantilever"><span>Weathering</span><select name="exposed">
+            <option value="no" selected>Not exposed</option>
+            <option value="yes">Exposed cantilever, clause 9.4.1(k)</option>
+          </select></label>
+        </div>
+        <details class="details">
+          <summary>Concentrated load (punching, optional)</summary>
+          <div class="grid">
+            <label class="field"><span>Load <i class="sym">Vp</i></span><span class="control"><input name="punchV" inputmode="decimal" placeholder="blank skips"><small>kN</small></span></label>
+            <label class="field"><span>Patch length</span><span class="control"><input name="punchA" inputmode="decimal" placeholder="mm"><small>mm</small></span></label>
+            <label class="field wide"><span>Patch width</span><span class="control"><input name="punchB" inputmode="decimal" placeholder="mm"><small>mm</small></span></label>
+          </div>
+        </details>
+      </section>
+    </form>
+
+    <div id="output" aria-live="polite"></div>
+
+    <footer class="foot">
+      <p>To the Code of Practice for Structural Use of Concrete 2013 (2020 Edition, amended to April 2024).</p>
+      <p>This is a calculation aid. It does not replace design review by a qualified engineer.</p>
+    </footer>
+  </main>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
