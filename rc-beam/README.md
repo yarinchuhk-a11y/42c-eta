@@ -4,6 +4,8 @@ Flexural and shear reinforcement for a **rectangular** reinforced concrete beam,
 
 This is a calculation aid. It does not replace design review by a qualified engineer.
 
+The solid-slab calculator is the sibling page at `../rc-slab/`.
+
 One form takes the section, the ultimate moment, shear and torsion, an optional service moment, and the span. The results are the flexural and shear reinforcement, torsion links and longitudinal bars where clause 6.3 requires them, the calculated surface crack width, and the span/effective-depth deflection check.
 
 ## Open

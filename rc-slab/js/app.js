@@ -1,0 +1,165 @@
+import { designSlab } from "./slab2013.js";
+
+const form = document.querySelector("#slab-form");
+const output = document.querySelector("#output");
+
+function readForm() {
+  const data = new FormData(form);
+  const value = (name) => data.get(name);
+  return {
+    h: value("h"),
+    cover: value("cover"),
+    lx: value("lx"),
+    ly: value("ly"),
+    bar: value("bar"),
+    hagg: value("hagg"),
+    fcu: value("fcu"),
+    fy: value("fy"),
+    fyv: value("fyv"),
+    n: value("n"),
+    ns: value("ns"),
+    betaB: value("betaB"),
+    kind: value("kind"),
+    place: value("place"),
+    panel: value("panel"),
+    crackCase: value("crackCase"),
+    exposed: value("exposed"),
+    punchV: value("punchV"),
+    punchA: value("punchA"),
+    punchB: value("punchB"),
+  };
+}
+
+function showFields() {
+  const kind = form.elements.kind.value;
+  const place = form.elements.place.value;
+  for (const node of form.querySelectorAll("[data-for]")) {
+    const token = node.dataset.for;
+    const visible = token === "two" ? kind !== "one"
+      : token === "one" ? kind === "one"
+        : token === "panel" ? kind === "two-restrained"
+          : token === "cantilever" ? kind === "one" && place === "cantilever"
+            : true;
+    node.hidden = !visible;
+  }
+}
+
+function render() {
+  showFields();
+  const raw = readForm();
+  for (const key of ["h", "cover", "lx", "bar", "hagg", "fcu", "fy", "fyv", "n"]) {
+    if (raw[key] === "" || Number.isNaN(Number(raw[key]))) {
+      output.innerHTML = `<div class="alert">Enter the thickness, cover, shorter span, bar, aggregate, materials and ultimate load. Service load, βb and the concentrated load may be left blank.</div>`;
+      return;
+    }
+  }
+  const result = designSlab(raw);
+  output.innerHTML = renderResult(result);
+}
+
+function renderResult(result) {
+  if (!result.bottom && !result.top && !result.checks.length) {
+    return `<div class="alert">The spans and load could not be read. Two-way slabs need both spans.</div>`;
+  }
+  const groups = groupSteps(result.steps || []);
+  return `
+    ${verdict(result.ok, result.ok ? "The slab meets the code limits checked on this page." : "One or more items do not meet the code limits. Do not treat this result as an adequate design.")}
+    ${renderBars(result)}
+    <section class="panel">
+      <h2>Limit checks</h2>
+      <div class="checks">${(result.checks || []).map(renderCheck).join("")}</div>
+    </section>
+    ${groups.length ? `<section class="panel"><h2>Calculation steps</h2>${groups.map(([name, steps]) => `<h3 class="group-label">${esc(name)}</h3><div class="steps">${steps.map(renderStep).join("")}</div>`).join("")}</section>` : ""}
+    <section class="panel">
+      <h2>Notes</h2>
+      ${renderNotes(result.notes)}
+    </section>`;
+}
+
+function verdict(ok, text) {
+  return `<div class="verdict ${ok ? "pass" : "fail"}">
+    <div class="copy"><strong>${ok ? "Pass" : "Fail"}</strong><p>${esc(text)}</p></div>
+    <div class="seal">${ok ? "Pass" : "Fail"}</div>
+  </div>`;
+}
+
+function barLine(section) {
+  if (!section || !section.bars) return "Not required";
+  if (!section.bars.feasible) return "Cannot arrange";
+  return `T${section.bars.diameter} at ${section.bars.spacing} mm`;
+}
+
+function renderBars(result) {
+  const cards = [];
+  if (result.bottom) cards.push(card("Sagging lx", barLine(result.bottom), `As = ${fmt(result.bottom.bars.area, 0)} mm²/m · M ${fmt(result.sag, 2)}`));
+  if (result.top) cards.push(card("Hogging lx", barLine(result.top), `As = ${fmt(result.top.bars.area, 0)} mm²/m · M ${fmt(result.hog, 2)}`));
+  if (result.bottomLong) cards.push(card("Sagging ly", barLine(result.bottomLong), `As = ${fmt(result.bottomLong.bars.area, 0)} mm²/m · M ${fmt(result.sagLong, 2)}`));
+  if (result.topLong) cards.push(card("Hogging ly", barLine(result.topLong), `As = ${fmt(result.topLong.bars.area, 0)} mm²/m · M ${fmt(result.hogLong, 2)}`));
+  if (result.distribution && result.distribution.feasible) {
+    cards.push(card("Secondary", `T${result.distribution.diameter} at ${result.distribution.spacing} mm`, `As = ${fmt(result.distribution.area, 0)} mm²/m`));
+  }
+  if (result.crack) cards.push(card("Crack width", `${fmt(result.crack.width, 3)} mm`, `limit ${fmt(result.crack.limit, 1)} mm`));
+  if (result.deflection && result.deflection.checked && result.deflection.allowable != null) {
+    cards.push(card("Deflection", `l/d = ${fmt(result.deflection.actual, 2)}`, `allowable ${fmt(result.deflection.allowable, 2)}`));
+  }
+  if (result.shear) cards.push(card("Shear", `v = ${fmt(result.shear.v, 3)}`, `vc = ${fmt(result.shear.vc, 3)} N/mm²`));
+  return `<div class="bars">${cards.join("")}</div>`;
+}
+
+function card(role, title, meta) {
+  return `<article class="bar-card"><div class="role">${esc(role)}</div><div><strong>${esc(title)}</strong><em>${esc(meta)}</em></div></article>`;
+}
+
+function renderCheck(check) {
+  const pass = check.pass !== false;
+  return `<article class="check">
+    <div class="tag ${pass ? "pass" : "fail"}">${pass ? "Pass" : "Fail"}</div>
+    <div>
+      <b><span class="clause">${esc(check.clause)}</span></b>
+      <p>${esc(check.detail)}</p>
+    </div>
+  </article>`;
+}
+
+function renderStep(step) {
+  const value = Number.isFinite(step.value) ? `${fmt(step.value, step.digits)}${step.unit ? " " + step.unit : ""}` : "—";
+  return `<article class="step">
+    <header>
+      <b><span class="sym">${esc(step.symbol)}</span> <span class="clause">${esc(step.clause)}</span></b>
+      <span class="value">${esc(value)}</span>
+    </header>
+    <p class="expr">${esc(step.detail)}</p>
+  </article>`;
+}
+
+function renderNotes(notes) {
+  return `<ul class="notes">${(notes || []).map((note) => `<li><span class="clause">${esc(note.clause)}</span><p>${esc(note.text)}</p></li>`).join("")}</ul>`;
+}
+
+function groupSteps(steps) {
+  const order = [];
+  const map = new Map();
+  for (const step of steps) {
+    if (!map.has(step.group)) {
+      map.set(step.group, []);
+      order.push(step.group);
+    }
+    map.get(step.group).push(step);
+  }
+  return order.map((name) => [name, map.get(name)]);
+}
+
+function fmt(value, digits) {
+  if (!Number.isFinite(value)) return "—";
+  return value.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[char]));
+}
+
+form.addEventListener("input", render);
+form.addEventListener("change", render);
+render();
