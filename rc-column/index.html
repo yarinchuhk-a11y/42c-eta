@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1915">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RC Column">
+  <meta name="description" content="Rectangular column design to the Code of Practice for Structural Use of Concrete 2013 (2020 Edition, amended to April 2024).">
+  <title>Rectangular RC Column Design</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="../rc-beam/css/app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Hong Kong CoP 2013</p>
+        <h1>Rectangular RC Column Design</h1>
+        <p class="edition">Short and slender columns · axial force and moments</p>
+      </div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36">
+          <rect x="12" y="4" width="12" height="28" fill="none" stroke="#1c1915" stroke-width="1.4"/>
+          <circle cx="16" cy="10" r="1.3" fill="#8f2d2d"/>
+          <circle cx="20" cy="10" r="1.3" fill="#8f2d2d"/>
+          <circle cx="16" cy="26" r="1.3" fill="#8f2d2d"/>
+          <circle cx="20" cy="26" r="1.3" fill="#8f2d2d"/>
+        </svg>
+      </div>
+    </header>
+
+    <nav class="app-nav" aria-label="Calculators">
+      <a href="../rc-slab/">Slab</a>
+      <a href="../rc-beam/">Beam</a>
+      <a href="./" aria-current="page">Column</a>
+    </nav>
+
+    <form id="column-form" autocomplete="off">
+      <section class="panel">
+        <h2>Section</h2>
+        <div class="grid">
+          <label class="field"><span>Width <i class="sym">b</i></span><span class="control"><input name="b" inputmode="decimal" value="400" required><small>mm</small></span></label>
+          <label class="field"><span>Depth <i class="sym">h</i></span><span class="control"><input name="h" inputmode="decimal" value="400"><small>mm</small></span></label>
+          <label class="field"><span>Nominal cover <i class="sym">c</i></span><span class="control"><input name="cover" inputmode="decimal" value="40"><small>mm</small></span></label>
+          <label class="field"><span>Link diameter <i class="sym">φv</i></span><span class="control"><input name="linkDia" inputmode="decimal" value="10"><small>mm</small></span></label>
+          <label class="field wide"><span>Aggregate <i class="sym">hagg</i></span><span class="control"><input name="hagg" inputmode="decimal" value="20"><small>mm</small></span></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Materials and actions</h2>
+        <div class="grid">
+          <label class="field"><span><i class="sym">fcu</i></span><span class="control"><input name="fcu" inputmode="decimal" value="35"><small>N/mm²</small></span></label>
+          <label class="field"><span><i class="sym">fy</i></span><span class="control"><input name="fy" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
+          <label class="field"><span><i class="sym">fyv</i> links</span><span class="control"><input name="fyv" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
+          <label class="field"><span>Axial force <i class="sym">N</i></span><span class="control"><input name="n" inputmode="decimal" value="1200"><small>kN</small></span></label>
+          <label class="field"><span>Clear height <i class="sym">lo</i></span><span class="control"><input name="lo" inputmode="decimal" value="3200"><small>mm</small></span></label>
+          <label class="field"><span>Larger <i class="sym">Mx</i></span><span class="control"><input name="mx2" inputmode="decimal" value="60"><small>kNm</small></span></label>
+          <label class="field"><span>Other <i class="sym">Mx</i></span><span class="control"><input name="mx1" inputmode="decimal" value="20"><small>kNm</small></span></label>
+          <label class="field"><span>Larger <i class="sym">My</i></span><span class="control"><input name="my2" inputmode="decimal" value="25"><small>kNm</small></span></label>
+          <label class="field"><span>Other <i class="sym">My</i></span><span class="control"><input name="my1" inputmode="decimal" value="0"><small>kNm</small></span></label>
+          <label class="field"><span>Shear <i class="sym">Vx</i></span><span class="control"><input name="vx" inputmode="decimal" value="0"><small>kN</small></span></label>
+          <label class="field"><span>Shear <i class="sym">Vy</i></span><span class="control"><input name="vy" inputmode="decimal" value="0"><small>kN</small></span></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Bracing and ends</h2>
+        <div class="grid">
+          <label class="field"><span>About x</span><select name="xBraced">
+            <option value="braced" selected>Braced</option>
+            <option value="unbraced">Unbraced</option>
+          </select></label>
+          <label class="field"><span>Mx curvature</span><select name="xCurve">
+            <option value="single" selected>Single</option>
+            <option value="double">Double</option>
+          </select></label>
+          <label class="field"><span>Top about x</span><select name="xTop">
+            <option value="1">1 · Beams at least as deep as the column</option>
+            <option value="2" selected>2 · Shallower beams or slabs</option>
+            <option value="3">3 · Nominal restraint</option>
+            <option value="4">4 · Free end, unbraced only</option>
+          </select></label>
+          <label class="field"><span>Bottom about x</span><select name="xBottom">
+            <option value="1" selected>1 · Moment connection</option>
+            <option value="2">2 · Shallower beams or slabs</option>
+            <option value="3">3 · Nominal restraint</option>
+          </select></label>
+          <label class="field"><span>About y</span><select name="yBraced">
+            <option value="braced" selected>Braced</option>
+            <option value="unbraced">Unbraced</option>
+          </select></label>
+          <label class="field"><span>My curvature</span><select name="yCurve">
+            <option value="single" selected>Single</option>
+            <option value="double">Double</option>
+          </select></label>
+          <label class="field"><span>Top about y</span><select name="yTop">
+            <option value="1">1 · Beams at least as deep as the column</option>
+            <option value="2" selected>2 · Shallower beams or slabs</option>
+            <option value="3">3 · Nominal restraint</option>
+            <option value="4">4 · Free end, unbraced only</option>
+          </select></label>
+          <label class="field"><span>Bottom about y</span><select name="yBottom">
+            <option value="1" selected>1 · Moment connection</option>
+            <option value="2">2 · Shallower beams or slabs</option>
+            <option value="3">3 · Nominal restraint</option>
+          </select></label>
+        </div>
+      </section>
+    </form>
+
+    <div id="output" aria-live="polite"></div>
+  </main>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
