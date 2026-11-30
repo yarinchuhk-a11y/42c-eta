@@ -33,8 +33,8 @@
     </header>
 
     <nav class="app-nav" aria-label="Calculators">
-      <a href="../rc-beam/">Beam</a>
       <a href="./" aria-current="page">Slab</a>
+      <a href="../rc-beam/">Beam</a>
     </nav>
 
     <form id="slab-form" autocomplete="off">
@@ -56,7 +56,8 @@
           <label class="field"><span><i class="sym">fcu</i></span><span class="control"><input name="fcu" inputmode="decimal" value="35"><small>N/mm²</small></span></label>
           <label class="field"><span><i class="sym">fy</i></span><span class="control"><input name="fy" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
           <label class="field"><span><i class="sym">fyv</i> links</span><span class="control"><input name="fyv" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
-          <label class="field"><span>Ultimate load <i class="sym">n</i></span><span class="control"><input name="n" inputmode="decimal" value="10"><small>kN/m²</small></span></label>
+          <label class="field"><span>Live load <i class="sym">Qk</i></span><span class="control"><input name="qk" inputmode="decimal" value="1.5"><small>kN/m²</small></span></label>
+          <label class="field"><span>Finishing load</span><span class="control"><input name="gkFinish" inputmode="decimal" value="1"><small>kN/m²</small></span></label>
           <label class="field wide"><span>Slab</span><select name="kind">
             <option value="one" selected>One-way</option>
             <option value="two-simple">Two-way, simply supported</option>

@@ -8,7 +8,10 @@ import {
   restrainedCoefficients,
   shearCoefficient,
   simplySupportedCoefficients,
+  ultimateSlabLoad,
 } from "./slab2013.js";
+
+const LOAD = { qk: 1.5, gkFinish: 1 };
 
 function close(actual, expected, tolerance, label) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: expected ${expected}, got ${actual}`);
@@ -52,7 +55,7 @@ test("Table 6.6 interior square panel and linear interpolation", () => {
 test("Tables 6.5 to 6.7 stop at ly/lx = 2", () => {
   const result = designSlab({
     kind: "two-simple", h: 200, cover: 25, lx: 4000, ly: 9000,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
   });
   assert.equal(result.ok, false);
   const check = result.checks.find((item) => item.id === "ratio");
@@ -60,11 +63,28 @@ test("Tables 6.5 to 6.7 stop at ly/lx = 2", () => {
   assert.equal(check.clause, "Table 6.5 / Table 6.6");
 });
 
-test("one-way slab: 200 mm, 4.5 m, 10 kN/m², T12", () => {
-  // M = 10 × 4.5² / 8 = 25.3125 kNm/m. V = 0.5 × 10 × 4.5 = 22.5 kN/m.
+test("design load is 1.4 Gk + 1.6 Qk", () => {
+  // sw = 24.5 × 0.200 = 4.9. Gk = 4.9 + 1.0 = 5.9. n = 1.4×5.9 + 1.6×1.5 = 10.66.
+  const loads = ultimateSlabLoad({ h: 200, qk: 1.5, gkFinish: 1 });
+  close(loads.selfWeight, 24.5 * 0.2, 1e-12, "self-weight");
+  close(loads.gk, 5.9, 1e-12, "Gk");
+  close(loads.n, 1.4 * 5.9 + 1.6 * 1.5, 1e-12, "n");
+  const result = designSlab({
+    kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
+  });
+  close(result.sag, loads.n * 4.5 ** 2 / 8, 1e-9, "moment uses n");
+  close(result.shearForce, 0.5 * loads.n * 4.5, 1e-9, "shear uses n");
+  const symbols = result.steps.filter((step) => step.group === "Loads").map((step) => step.symbol);
+  assert.deepEqual(symbols, ["sw", "finishes", "Gk", "Qk", "n"]);
+});
+
+test("one-way slab: 200 mm, 4.5 m, T12, load from Qk and finishes", () => {
+  // n from Table 2.1. M = n × 4.5² / 8. V = 0.5 × n × 4.5.
   // d = 200 − 25 − 6 = 169 mm. K is small, so z = 0.95d (equation 6.10).
-  // As = M / (0.87 fy z) = 362.44 mm²/m. T12 at 250 mm gives 452.39 mm²/m.
-  const M = 10 * 4.5 ** 2 / 8;
+  // As = M / (0.87 fy z).
+  const loads = ultimateSlabLoad({ h: 200, ...LOAD });
+  const M = loads.n * 4.5 ** 2 / 8;
   const d = 169;
   const z = 0.95 * d;
   const asReq = (M * 1e6) / (0.87 * 500 * z);
@@ -72,18 +92,17 @@ test("one-way slab: 200 mm, 4.5 m, 10 kN/m², T12", () => {
   close(flex.As, asReq, 0.05, "As");
   const result = designSlab({
     kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
   });
   assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
   close(result.sag, M, 1e-9, "moment");
-  close(result.shearForce, 22.5, 1e-9, "shear force");
+  close(result.shearForce, 0.5 * loads.n * 4.5, 1e-9, "shear force");
   assert.equal(result.bottom.bars.diameter, 12);
   assert.equal(result.bottom.bars.spacing, 250);
   close(result.bottom.bars.area, (1000 * barArea(12)) / 250, 1e-6, "provided");
-  // v = 22.5 / 169. No links because v is below vc from Table 6.3 with the
-  // size factor allowed to fall below 1 (no shear reinforcement).
+  // v = V / d on a 1 m strip. No links because v is below vc from Table 6.3.
   const vc = concreteShearStress(35, result.bottom.bars.area, 1000, d, false).vc;
-  close(result.shear.v, 22.5 / d, 1e-9, "v");
+  close(result.shear.v, result.shearForce / d, 1e-9, "v");
   close(result.shear.vc, vc, 1e-9, "vc");
   assert.ok(result.shear.v < vc);
   assert.equal(result.shear.region, "none");
@@ -91,7 +110,7 @@ test("one-way slab: 200 mm, 4.5 m, 10 kN/m², T12", () => {
   const As = result.bottom.bars.area;
   const fs = estimatedServiceStress(500, flex.As, As, 1);
   const cracked = crackedSection({ b: 1000, d, As, fcu: 35 });
-  const acr = Math.hypot(125, 25 + 6) - 6;
+  const acr = Math.hypot(result.bottom.bars.spacing / 2, 25 + 6) - 6;
   const width = crackWidthAt({
     b: 1000, h: 200, d, x: cracked.x, As, fs, aPrime: 200, acr, cmin: 25,
   });
@@ -110,7 +129,7 @@ test("one-way slab: 200 mm, 4.5 m, 10 kN/m², T12", () => {
 test("a projecting cantilever longer than 1200 mm is outside clause 9.4.1", () => {
   const result = designSlab({
     kind: "one", place: "cantilever", h: 175, cover: 25, lx: 1500,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 8,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
   });
   const check = result.checks.find((item) => item.id === "cantilever-span");
   assert.equal(check.pass, false);
@@ -121,10 +140,11 @@ test("a projecting cantilever longer than 1200 mm is outside clause 9.4.1", () =
 test("calculation steps include flexure, shear, crack width and span/depth", () => {
   const result = designSlab({
     kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
   });
   const symbols = result.steps.map((step) => `${step.group}:${step.symbol}`);
   for (const expected of [
+    "Loads:sw", "Loads:Gk", "Loads:Qk", "Loads:n",
     "Actions:Msag", "Actions:V", "Geometry:d",
     "Flexure, sagging lx:K", "Flexure, sagging lx:z", "Flexure, sagging lx:As,req",
     "Reinforcement:As,min", "Reinforcement:Sagging lx", "Reinforcement:Secondary",
@@ -134,8 +154,9 @@ test("calculation steps include flexure, shear, crack width and span/depth", () 
   ]) {
     assert.ok(symbols.includes(expected), expected);
   }
+  const loads = ultimateSlabLoad({ h: 200, ...LOAD });
   const moment = result.steps.find((step) => step.symbol === "Msag");
-  close(moment.value, 25.3125, 1e-9, "step moment");
+  close(moment.value, loads.n * 4.5 ** 2 / 8, 1e-9, "step moment");
   const steel = result.steps.find((step) => step.group === "Flexure, sagging lx" && step.symbol === "As,req");
   close(steel.value, result.bottom.flex.As, 1e-9, "step As");
 });
@@ -143,7 +164,7 @@ test("calculation steps include flexure, shear, crack width and span/depth", () 
 test("continuous, cantilever and two-way steps follow the actions that were calculated", () => {
   const end = designSlab({
     kind: "one", place: "end-simple", h: 200, cover: 25, lx: 4500,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
   });
   assert.ok(end.steps.some((step) => step.symbol === "Msag" && step.clause === "Table 6.4"));
   assert.ok(end.steps.some((step) => step.symbol === "Mhog"));
@@ -151,7 +172,7 @@ test("continuous, cantilever and two-way steps follow the actions that were calc
 
   const cantilever = designSlab({
     kind: "one", place: "cantilever", h: 175, cover: 25, lx: 1000,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 8,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
   });
   assert.ok(cantilever.steps.some((step) => step.symbol === "Mhog"));
   assert.equal(cantilever.steps.some((step) => step.symbol === "Msag"), false);
@@ -159,7 +180,7 @@ test("continuous, cantilever and two-way steps follow the actions that were calc
 
   const two = designSlab({
     kind: "two-restrained", panel: "adjacent", h: 200, cover: 25, lx: 5000, ly: 6000,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 12,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
   });
   for (const symbol of ["msx+", "msx−", "msy+", "msy−", "V"]) {
     assert.ok(two.steps.some((step) => step.symbol === symbol), symbol);
@@ -167,14 +188,14 @@ test("continuous, cantilever and two-way steps follow the actions that were calc
   assert.ok(two.steps.some((step) => step.symbol === "As,corner" && step.clause === "6.1.3.3(e)"));
   const interior = designSlab({
     kind: "two-restrained", panel: "interior", h: 200, cover: 25, lx: 5000, ly: 6000,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 12,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
   });
   assert.equal(interior.steps.some((step) => step.symbol === "As,corner"), false);
   assert.ok(two.steps.some((step) => step.group.startsWith("Flexure, sagging ly")));
 
   const punched = designSlab({
     kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
     punchV: 250, punchA: 300, punchB: 300,
   });
   assert.ok(punched.steps.some((step) => step.group === "Punching" && step.symbol === "v,face"));
@@ -187,7 +208,7 @@ test("punching perimeters follow equations 6.42 and 6.43", () => {
   // u at 1.5d = 2(300+300) + 12×169 = 3228.
   const result = designSlab({
     kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
     punchV: 250, punchA: 300, punchB: 300,
   });
   const d = 169;
@@ -198,7 +219,7 @@ test("punching perimeters follow equations 6.42 and 6.43", () => {
   assert.equal(result.punching.pass, true);
   const heavy = designSlab({
     kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
-    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
     punchV: 900, punchA: 300, punchB: 300,
   });
   assert.ok(heavy.punching.v > 2 * heavy.punching.vc);
