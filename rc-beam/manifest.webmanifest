@@ -1,0 +1,17 @@
+{
+  "name": "矩形樑配筋 · 混凝土結構使用守則 2013",
+  "short_name": "樑配筋",
+  "description": "按香港混凝土結構使用守則 2013（2020 Edition，修訂至 2024年4月）計算矩形樑受彎及受剪配筋。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3efe6",
+  "theme_color": "#1c1915",
+  "lang": "zh-HK",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
