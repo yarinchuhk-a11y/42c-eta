@@ -15,6 +15,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta name="description" content="九巴 42C 實時到站：放工喺鑽石山站（龍翔道）往青衣，返工喺青衣轉車站（長安總站）往藍田">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="apple-touch-icon" href="data:image/png;base64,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">
   <link rel="icon" type="image/png" href="data:image/png;base64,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">
   <title>42C 到站時間</title>
@@ -335,6 +336,222 @@
     .leave.late .k { color: var(--danger); }
     .leave.late .v { color: #ffd0d3; }
 
+    .card.tappable { cursor: pointer; }
+    .card.tappable:active { transform: scale(0.985); }
+    .card.tappable:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+    .tap-hint {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--amber-soft);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .tap-hint::after {
+      content: "›";
+      color: var(--muted);
+      font-size: 20px;
+      line-height: 1;
+      font-weight: 500;
+    }
+
+    body.detail-open { overflow: hidden; }
+    .detail {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: var(--bg);
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: calc(12px + var(--safe-t)) calc(16px + var(--safe-r)) calc(24px + var(--safe-b)) calc(16px + var(--safe-l));
+    }
+    .detail.open { display: block; }
+    .detail-inner { max-width: 430px; margin: 0 auto; }
+    .detail-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .back, .map-fit, .retry {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--bg-elev);
+      color: var(--text);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .back, .map-fit {
+      border-radius: 999px;
+      height: 36px;
+      padding: 0 14px;
+      font-size: 14px;
+    }
+    .back:active, .map-fit:active, .retry:active, .apple:active { transform: scale(0.98); }
+    .plate.sm {
+      font-size: 14px;
+      min-width: 0;
+      padding: 6px 8px 5px;
+      box-shadow: none;
+    }
+    .detail-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .detail .eta { font-size: 48px; margin: 2px 0 0; }
+    .sched-detail {
+      margin: -4px 0 12px;
+      color: var(--amber-soft);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .map-frame {
+      position: relative;
+      height: min(42vh, 340px);
+      min-height: 230px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: #141820;
+    }
+    #map { width: 100%; height: 100%; background: #141820; }
+    .map-fit {
+      position: absolute;
+      z-index: 1000;
+      top: 10px;
+      left: 10px;
+    }
+    .map-caption {
+      margin: 8px 2px 0;
+      color: var(--dim);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .verdict {
+      margin-top: 12px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 12px 12px 10px;
+    }
+    .verdict-h {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+    .verdict.ok { border-color: rgba(76, 219, 143, 0.35); }
+    .verdict.ok .verdict-h { color: var(--live); }
+    .verdict.tight { border-color: rgba(255, 177, 94, 0.45); }
+    .verdict.tight .verdict-h { color: var(--warn); }
+    .verdict.late { border-color: rgba(255, 107, 115, 0.45); }
+    .verdict.late .verdict-h { color: var(--danger); }
+    .verdict.muted .verdict-h { color: var(--muted); }
+    .verdict-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .verdict-grid .k {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .verdict-grid .n {
+      margin-top: 3px;
+      font-size: 15px;
+      font-weight: 750;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+    }
+    .verdict.late .verdict-grid .n:last-child { color: #ffd0d3; }
+    .verdict.ok .verdict-grid .n:last-child { color: #b8f3d4; }
+    .verdict p {
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .lift {
+      margin-top: 12px;
+      background: rgba(240, 180, 41, 0.08);
+      border: 1px solid rgba(240, 180, 41, 0.22);
+      border-radius: 14px;
+      padding: 10px 12px;
+      color: var(--amber-soft);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .lift p { margin: 0 0 6px; }
+    .lift p:last-child { margin: 0; }
+    .lift-line { color: var(--text); font-variant-numeric: tabular-nums; }
+    .retry, .apple {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      margin-top: 12px;
+      height: 46px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .apple { background: var(--text); color: #141820; }
+    .detail-foot {
+      margin: 12px 2px 0;
+      color: var(--dim);
+      font-size: 11px;
+      line-height: 1.55;
+    }
+    .leaflet-container { font-family: inherit; background: #141820; }
+    /* Standard OSM tiles need no key. Invert them so the map matches the dark page;
+       markers and the walking line sit on other panes and stay their own colours. */
+    .map-frame .leaflet-tile-pane {
+      filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.95);
+    }
+    .leaflet-bar { border: 1px solid var(--line); box-shadow: none; }
+    .leaflet-bar a {
+      background: var(--bg-elev);
+      color: var(--text);
+      border-bottom-color: var(--line);
+    }
+    .leaflet-bar a:hover { background: var(--card-hi); }
+    .leaflet-control-attribution {
+      background: rgba(11, 13, 18, 0.78);
+      color: var(--dim);
+      font-size: 10px;
+      max-width: 190px;
+      line-height: 1.3;
+    }
+    .leaflet-control-attribution a { color: var(--muted); }
+    .user-icon {
+      background: #4c9fff !important;
+      border: 3px solid #fff !important;
+      border-radius: 50% !important;
+      box-shadow: 0 0 0 7px rgba(76, 159, 255, 0.35);
+    }
+    .stop-icon {
+      background: #f0b429 !important;
+      color: #1a1404 !important;
+      border: 2px solid #fff !important;
+      border-radius: 9px !important;
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 13px;
+      line-height: 1;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+    }
+    .detail [hidden] { display: none !important; }
+
     footer {
       margin-top: 22px;
       color: var(--dim);
@@ -374,14 +591,53 @@
     </main>
 
     <footer id="footerNote">
-      實時到站來自九巴。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。版 2。
+      實時到站來自九巴。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。版 3。
     </footer>
   </div>
 
+  <div id="detail" class="detail" role="dialog" aria-modal="true" aria-labelledby="detailLabel">
+    <div class="detail-inner">
+      <div class="detail-bar">
+        <button type="button" class="back" id="detailBack">返回</button>
+        <div class="plate sm" aria-hidden="true">42C</div>
+      </div>
+      <div class="detail-head">
+        <div>
+          <div id="detailLabel" class="label">下一班</div>
+          <div id="detailClock" class="eta detail-clock">—</div>
+        </div>
+        <span id="detailBadge" class="badge live">實時</span>
+      </div>
+      <p id="detailDest" class="dest"></p>
+      <p id="detailSched" class="sched-detail" hidden></p>
+      <div class="map-frame">
+        <div id="map" aria-label="地圖：你嘅位置同埋車站"></div>
+        <button type="button" class="map-fit" id="mapFit">全程</button>
+      </div>
+      <p id="mapCaption" class="map-caption"></p>
+      <section class="verdict muted" id="verdict">
+        <div id="verdictHeadline" class="verdict-h">等緊定位</div>
+        <div class="verdict-grid">
+          <div><div class="k">行路</div><div class="n" id="vWalk">—</div></div>
+          <div><div class="k">巴士仲有</div><div class="n" id="vBus">—</div></div>
+          <div><div class="k">比較</div><div class="n" id="vBuf">—</div></div>
+        </div>
+        <p id="verdictSentence"></p>
+      </section>
+      <div id="liftNote" class="lift" hidden></div>
+      <button type="button" class="retry" id="geoRetry" hidden>再試定位</button>
+      <a id="appleMap" class="apple" href="https://maps.apple.com/" target="_blank" rel="noopener noreferrer">用 Apple 地圖睇車站</a>
+      <p id="detailFoot" class="detail-foot"></p>
+    </div>
+  </div>
+
   <script src="eta-core.js"></script>
+  <script src="walk.js"></script>
+  <script src="vendor/leaflet/leaflet.js"></script>
   <script>
   (function () {
     const Core = window.ETA42CCore;
+    const Walk = window.ETA42CWalk;
     const TZ = Core.TZ;
     const REFRESH_MS = 60 * 1000;
     const PAST_GRACE_MS = Core.PAST_GRACE_MS;
@@ -405,7 +661,7 @@
         journeyUrl: "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx?action=getjtbyfromtostop&route=42C&bound=2&serviceType=1&seq1=1&seq2=11",
         journeyFallbackSec: 948,
         emptyText: "呢個時間未有往青衣（長亨邨）嘅 42C 到站時間。可能已經過咗尾班，或者到站同時間表都未有。",
-        footer: "放工：鑽石山站（龍翔道）往青衣（長亨邨）。建議離開公司時間 = 到站減 13 分鐘（萬禧廣場 19 樓：升降機、步行及站頭預留）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。版 2。"
+        footer: "放工：鑽石山站（龍翔道）往青衣（長亨邨）。建議離開公司時間 = 到站減 13 分鐘（萬禧廣場 19 樓：升降機、步行及站頭預留）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。版 3。"
       },
       work: {
         id: "work",
@@ -424,7 +680,7 @@
         journeyUrl: "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx?action=getjtbyfromtostop&route=42C&bound=1&serviceType=1&seq1=1&seq2=9",
         journeyFallbackSec: 1071,
         emptyText: "呢個時間未有往藍田嘅 42C 到站時間。可能已經過咗尾班，或者到站同時間表都未有。",
-        footer: "返工：青衣轉車站（長安總站）往藍田站（經新蒲崗）。建議離開屋企時間 = 到站減 5 分鐘（青泰苑行去車站約 350 米，再加少少站頭時間）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。版 2。"
+        footer: "返工：青衣轉車站（長安總站）往藍田站（經新蒲崗）。建議離開屋企時間 = 到站減 5 分鐘（青泰苑行去車站約 350 米，再加少少站頭時間）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。版 3。"
       }
     };
 
@@ -449,6 +705,27 @@
     let fetching = false;
     let pendingManual = false;
     let journey = { home: null, work: null, source: "none" };
+    let renderedCards = [];
+    let detailOpen = false;
+    let detail = null;
+    let geoWatch = null;
+    let geoError = null;
+    let userFix = null;
+    let walkRoute = null;
+    let walkError = null;
+    let walkLoading = false;
+    let routeFrom = null;
+    let lastRouteAt = 0;
+    let routeGen = 0;
+    let mapState = {
+      map: null,
+      user: null,
+      acc: null,
+      stop: null,
+      line: null,
+      userPanned: false,
+      hadUser: false
+    };
     const cache = {
       home: { payload: null, fetchAt: null, error: null },
       work: { payload: null, fetchAt: null, error: null }
@@ -701,7 +978,7 @@
       });
     }
 
-    function cardHtml(item, now) {
+    function cardHtml(item, index, now) {
       const hero = !!item.hero;
       const label = item.label;
       const leave = leaveInfo(item.eta, now);
@@ -712,8 +989,9 @@
       const extra = item.source === "schedule"
         ? '<div class="h schednote">' + escapeHtml(scheduleNote(item)) + "</div>"
         : "";
+      const aria = label + " " + formatClock(item.eta, false) + "，打開地圖睇行路時間";
       return (
-        '<article class="card' + (hero ? " first" : "") + (item.late ? " missed" : "") + '">' +
+        '<article class="card tappable' + (hero ? " first" : "") + (item.late ? " missed" : "") + '" data-idx="' + index + '" role="button" tabindex="0" aria-label="' + escapeHtml(aria) + '">' +
           '<div class="card-top">' +
             '<span class="label">' + escapeHtml(label) + "</span>" +
             '<span class="mins">' + escapeHtml(remainingLabel(item.eta, now)) + "</span>" +
@@ -727,6 +1005,7 @@
             '<div class="h">' + escapeHtml(leave.hint) + " · " + escapeHtml(currentMode().leaveHintPlace) + "</div>" +
             extra +
           "</div>" +
+          '<div class="tap-hint">睇地圖同埋行路時間</div>' +
         "</article>"
       );
     }
@@ -743,6 +1022,7 @@
       const now = new Date();
       if (!lastPayload && !lastError) {
         main.innerHTML = '<div class="status">正在讀取九巴到站資料…</div>';
+        if (detailOpen) paintDetail(now);
         return;
       }
       const cards = presentCards(selectBoard(lastPayload || { data: [] }, now));
@@ -752,19 +1032,24 @@
         setLive("", liveLabelFor(cards));
       }
       if (!cards.length) {
+        renderedCards = [];
         if (lastError && !lastPayload) {
           main.innerHTML =
             '<div class="status error"><strong>未能取得到站資料</strong>' +
             escapeHtml(lastError) + "</div>";
+          syncDetail([], now);
           return;
         }
         main.innerHTML =
           '<div class="status"><strong>暫時未有班次</strong>' + escapeHtml(currentMode().emptyText) + "</div>";
+        syncDetail([], now);
         return;
       }
-      main.innerHTML = '<div class="list">' + cards.map(function (item) {
-        return cardHtml(item, now);
+      renderedCards = cards;
+      main.innerHTML = '<div class="list">' + cards.map(function (item, i) {
+        return cardHtml(item, i, now);
       }).join("") + "</div>";
+      syncDetail(cards, now);
     }
 
     function stampUpdated() {
@@ -846,16 +1131,542 @@
       }, REFRESH_MS);
     }
 
+    const GEO_COPY = {
+      pending: "等緊你嘅位置。第一次會問你准唔准用定位。",
+      denied: "你未准用定位，所以未有你嘅位置，亦計唔到行路時間。請到 iPhone「設定」→「私隱與保安」→「定位服務」，開 Safari 或者「42C 到站」，再撳再試。",
+      unavailable: "而家搵唔到你嘅位置。如果喺室內，試下走近窗或者行出街，再撳再試。",
+      timeout: "定位太耐都未有結果。再撳再試一次。",
+      unsupported: "呢部機或者呢個瀏覽器用不了定位，所以只顯示車站。",
+      insecure: "呢頁唔係安全連線，用唔到定位。"
+    };
+    const detailEl = document.getElementById("detail");
+    const detailBack = document.getElementById("detailBack");
+    const geoRetry = document.getElementById("geoRetry");
+    const mapFitBtn = document.getElementById("mapFit");
+    const appleMap = document.getElementById("appleMap");
+
+    function freshMapState() {
+      return {
+        map: null,
+        user: null,
+        acc: null,
+        stop: null,
+        line: null,
+        userPanned: false,
+        hadUser: false
+      };
+    }
+
+    function setText(id, text) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text == null ? "" : text;
+    }
+
+    function snapBus(card) {
+      return {
+        source: card.source,
+        etaMs: card.eta.getTime(),
+        departureMs: card.departure ? card.departure.getTime() : null,
+        dest: card.dest || "",
+        label: card.label,
+        remark: card.remark || "",
+        journeySec: card.journeySec || null,
+        late: !!card.late
+      };
+    }
+
+    function stopForMode(modeId) {
+      const spec = Walk.STOPS[modeId];
+      return {
+        id: spec.id,
+        lat: spec.lat,
+        lng: spec.lng,
+        name: MODES[modeId].arrivePlace
+      };
+    }
+
+    function syncDetail(cards, now) {
+      if (!detailOpen || !detail || !Walk) return;
+      const refs = cards.map(function (card) {
+        return {
+          source: card.source,
+          etaMs: card.eta ? card.eta.getTime() : null,
+          departureMs: card.departure ? card.departure.getTime() : null
+        };
+      });
+      const idx = Walk.matchBus(detail.snapshot, refs);
+      if (idx >= 0) {
+        const card = cards[idx];
+        detail.snapshot.etaMs = card.eta.getTime();
+        detail.snapshot.dest = card.dest || detail.snapshot.dest;
+        detail.snapshot.label = card.label;
+        detail.snapshot.remark = card.remark || "";
+        detail.snapshot.journeySec = card.journeySec || detail.snapshot.journeySec;
+        detail.snapshot.late = !!card.late;
+        detail.snapshot.source = card.source;
+        if (card.departure) detail.snapshot.departureMs = card.departure.getTime();
+        detail.unmatched = false;
+      } else {
+        detail.unmatched = true;
+      }
+      paintDetail(now);
+    }
+
+    function destroyMap() {
+      if (mapState.map) mapState.map.remove();
+      mapState = freshMapState();
+    }
+
+    function drawStopMarker() {
+      if (!mapState.map || !detail || !window.L) return;
+      const icon = L.divIcon({
+        className: "stop-icon",
+        html: "站",
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+      });
+      if (mapState.stop) mapState.stop.remove();
+      mapState.stop = L.marker([detail.stop.lat, detail.stop.lng], {
+        icon: icon,
+        keyboard: false,
+        title: detail.stop.name,
+        zIndexOffset: 600
+      }).addTo(mapState.map);
+    }
+
+    function drawUserMarker() {
+      if (!mapState.map || !userFix || !window.L) return;
+      const ll = [userFix.lat, userFix.lng];
+      if (!mapState.user) {
+        mapState.user = L.marker(ll, {
+          icon: L.divIcon({ className: "user-icon", iconSize: [18, 18], iconAnchor: [9, 9] }),
+          keyboard: false,
+          title: "你嘅位置",
+          zIndexOffset: 800
+        }).addTo(mapState.map);
+      } else {
+        mapState.user.setLatLng(ll);
+      }
+      const radius = userFix.accuracy > 0 ? Math.min(userFix.accuracy, 250) : 0;
+      if (radius > 0) {
+        if (!mapState.acc) {
+          mapState.acc = L.circle(ll, {
+            radius: radius,
+            color: "#8ec8ff",
+            weight: 1,
+            opacity: 0.7,
+            fillColor: "#4c9fff",
+            fillOpacity: 0.15
+          }).addTo(mapState.map);
+        } else {
+          mapState.acc.setLatLng(ll);
+          mapState.acc.setRadius(radius);
+        }
+      }
+      if (!mapState.hadUser) {
+        mapState.hadUser = true;
+        fitMap(false);
+      }
+    }
+
+    function drawRouteLine() {
+      if (!mapState.map || !window.L) return;
+      if (mapState.line) {
+        mapState.line.remove();
+        mapState.line = null;
+      }
+      if (walkRoute && walkRoute.coords && walkRoute.coords.length > 1) {
+        mapState.line = L.polyline(walkRoute.coords, {
+          color: "#f0b429",
+          weight: 5,
+          opacity: 0.95
+        }).addTo(mapState.map);
+        return;
+      }
+      if (walkError && userFix && detail) {
+        mapState.line = L.polyline(
+          [[userFix.lat, userFix.lng], [detail.stop.lat, detail.stop.lng]],
+          { color: "#8b93a3", weight: 2, dashArray: "6 8", opacity: 0.9 }
+        ).addTo(mapState.map);
+      }
+    }
+
+    function fitMap(force) {
+      if (!mapState.map || !detail || !window.L) return;
+      if (mapState.userPanned && !force) return;
+      if (walkRoute && walkRoute.coords && walkRoute.coords.length > 1) {
+        mapState.map.fitBounds(walkRoute.coords, { padding: [32, 32], maxZoom: 17 });
+        return;
+      }
+      if (userFix) {
+        mapState.map.fitBounds(
+          [[userFix.lat, userFix.lng], [detail.stop.lat, detail.stop.lng]],
+          { padding: [36, 36], maxZoom: 17 }
+        );
+        return;
+      }
+      mapState.map.setView([detail.stop.lat, detail.stop.lng], 16);
+    }
+
+    function ensureMap() {
+      if (!detailOpen || !window.L) return;
+      if (mapState.map) {
+        mapState.map.invalidateSize();
+        return;
+      }
+      const map = L.map("map", { zoomControl: true, attributionControl: true });
+      map.zoomControl.setPosition("topright");
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).addTo(map);
+      map.on("dragstart", function () { mapState.userPanned = true; });
+      mapState.map = map;
+      drawStopMarker();
+      if (userFix) drawUserMarker();
+      drawRouteLine();
+      fitMap(true);
+      setTimeout(function () {
+        if (mapState.map) mapState.map.invalidateSize();
+      }, 250);
+    }
+
+    async function loadRoute(url, parse) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(function () { ctrl.abort(); }, 8000);
+      try {
+        const res = await fetch(url, {
+          signal: ctrl.signal,
+          cache: "no-store",
+          headers: { Accept: "application/json" }
+        });
+        if (!res.ok) throw new Error("route");
+        const body = await res.json();
+        const parsed = parse(body);
+        if (!parsed) throw new Error("route-shape");
+        return parsed;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function applyRoute(parsed) {
+      walkRoute = parsed;
+      walkLoading = false;
+      walkError = null;
+      drawRouteLine();
+      if (!mapState.userPanned) fitMap(false);
+      paintDetail(new Date());
+    }
+
+    async function requestWalk(from, stop) {
+      const gen = ++routeGen;
+      const stopId = stop.id;
+      walkLoading = true;
+      paintDetail(new Date());
+      const osrm = Walk.ROUTERS.osrmFoot
+        + from.lng + "," + from.lat + ";"
+        + stop.lng + "," + stop.lat
+        + "?overview=full&geometries=geojson&alternatives=false&steps=false";
+      try {
+        const parsed = await loadRoute(osrm, Walk.parseOsrm);
+        if (gen !== routeGen || !detail || detail.stop.id !== stopId) return;
+        applyRoute(parsed);
+      } catch (err) {
+        try {
+          const q = {
+            locations: [
+              { lat: from.lat, lon: from.lng },
+              { lat: stop.lat, lon: stop.lng }
+            ],
+            costing: "pedestrian",
+            units: "kilometers"
+          };
+          const url = Walk.ROUTERS.valhalla + "?json=" + encodeURIComponent(JSON.stringify(q));
+          const parsed = await loadRoute(url, Walk.parseValhalla);
+          if (gen !== routeGen || !detail || detail.stop.id !== stopId) return;
+          applyRoute(parsed);
+        } catch (err2) {
+          if (gen !== routeGen || !detail) return;
+          walkLoading = false;
+          walkError = "fail";
+          drawRouteLine();
+          paintDetail(new Date());
+        }
+      }
+    }
+
+    function maybeRoute(force) {
+      if (!detailOpen || !userFix || !detail) return;
+      if (!force && routeFrom) {
+        const moved = Walk.haversineMeters(routeFrom, userFix);
+        if (moved < 40) return;
+        if (Date.now() - lastRouteAt < 15000) return;
+      }
+      routeFrom = { lat: userFix.lat, lng: userFix.lng };
+      lastRouteAt = Date.now();
+      requestWalk(userFix, detail.stop);
+    }
+
+    function startGeo() {
+      if (!detailOpen) return;
+      if (!navigator.geolocation) {
+        geoError = "unsupported";
+        paintDetail(new Date());
+        return;
+      }
+      if (window.isSecureContext === false) {
+        geoError = "insecure";
+        paintDetail(new Date());
+        return;
+      }
+      if (geoWatch != null) return;
+      geoError = null;
+      geoWatch = navigator.geolocation.watchPosition(onGeo, onGeoError, {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 15000
+      });
+    }
+
+    function stopGeo() {
+      if (geoWatch != null && navigator.geolocation) navigator.geolocation.clearWatch(geoWatch);
+      geoWatch = null;
+    }
+
+    function onGeo(pos) {
+      const coords = pos && pos.coords;
+      if (!detailOpen || !coords) return;
+      if (!Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) return;
+      userFix = {
+        lat: coords.latitude,
+        lng: coords.longitude,
+        accuracy: Number.isFinite(coords.accuracy) ? coords.accuracy : null,
+        at: Date.now()
+      };
+      geoError = null;
+      drawUserMarker();
+      maybeRoute(false);
+      paintDetail(new Date());
+    }
+
+    function onGeoError(err) {
+      const code = err && err.code;
+      if (code === 1) geoError = "denied";
+      else if (code === 2) geoError = "unavailable";
+      else geoError = "timeout";
+      if (geoError === "denied") stopGeo();
+      paintDetail(new Date());
+    }
+
+    function appleHref() {
+      const stop = detail.stop;
+      const dest = stop.lat + "," + stop.lng;
+      if (!userFix) return "https://maps.apple.com/?daddr=" + dest + "&dirflg=w";
+      return "https://maps.apple.com/?saddr=" + userFix.lat + "," + userFix.lng
+        + "&daddr=" + dest + "&dirflg=w";
+    }
+
+    function paintDetail(now) {
+      if (!detailOpen || !detail) return;
+      const when = now || new Date();
+      const item = {
+        source: detail.snapshot.source,
+        eta: new Date(detail.snapshot.etaMs),
+        departure: detail.snapshot.departureMs ? new Date(detail.snapshot.departureMs) : null,
+        journeySec: detail.snapshot.journeySec,
+        dest: detail.snapshot.dest
+      };
+      setText("detailLabel", detail.snapshot.label || "呢班");
+      setText("detailClock", formatClock(item.eta, false));
+      setText("detailDest", "到達" + detail.stop.name + " · 往 " + (item.dest || currentMode().destFallback));
+      const badge = document.getElementById("detailBadge");
+      badge.textContent = item.source === "schedule" ? "時間表" : "實時";
+      badge.className = "badge " + (item.source === "schedule" ? "sched" : "live");
+
+      const sched = document.getElementById("detailSched");
+      const notes = [];
+      if (item.source === "schedule" && item.departure) notes.push(scheduleNote(item));
+      if (detail.unmatched) notes.push("清單更新咗，呢班可能已經唔喺度。到站時間保持你撳入去嗰陣見到嘅時間，冇自己估。");
+      sched.hidden = notes.length === 0;
+      sched.textContent = notes.join(" ");
+
+      const walkSeconds = walkRoute ? walkRoute.durationSec : null;
+      const compared = Walk.verdict(when.getTime(), detail.snapshot.etaMs, walkSeconds);
+      let view = Walk.describeVerdict(compared);
+      if (!userFix) {
+        view = {
+          tone: "muted",
+          headline: geoError ? "未有你嘅位置" : "等緊定位",
+          walkText: "—",
+          busText: view.busText,
+          bufferText: "—",
+          sentence: GEO_COPY[geoError || "pending"]
+        };
+      } else if (!walkRoute && walkLoading) {
+        view = {
+          tone: "muted",
+          headline: "計緊行路",
+          walkText: "—",
+          busText: view.busText,
+          bufferText: "—",
+          sentence: "計緊由你而家位置去車站嘅步行路線…"
+        };
+      } else if (!walkRoute && walkError) {
+        const meters = Math.round(Walk.haversineMeters(userFix, detail.stop));
+        view = {
+          tone: "muted",
+          headline: "未有行路時間",
+          walkText: "—",
+          busText: view.busText,
+          bufferText: "—",
+          sentence: "暫時計唔到實際行路時間。直線距離約 " + meters + " 米，呢個唔係行路要幾耐。可以用 Apple 地圖睇步行路線。"
+        };
+      }
+
+      document.getElementById("verdict").className = "verdict " + view.tone;
+      setText("verdictHeadline", view.headline);
+      setText("vWalk", view.walkText);
+      setText("vBus", view.busText);
+      setText("vBuf", view.bufferText);
+      setText("verdictSentence", view.sentence);
+
+      const hint = userFix ? Walk.officeHint(userFix.lat, userFix.lng, userFix.accuracy) : null;
+      const lift = Walk.describeLift(hint, walkRoute ? compared : { bufferSec: null });
+      const liftEl = document.getElementById("liftNote");
+      liftEl.replaceChildren();
+      if (!lift) {
+        liftEl.hidden = true;
+      } else {
+        liftEl.hidden = false;
+        const lead = document.createElement("p");
+        lead.textContent = lift.text;
+        liftEl.appendChild(lead);
+        lift.lines.forEach(function (line) {
+          const lineEl = document.createElement("p");
+          lineEl.className = "lift-line";
+          lineEl.textContent = line;
+          liftEl.appendChild(lineEl);
+        });
+      }
+
+      let caption = "未有你嘅位置，地圖只顯示車站。";
+      if (!window.L) caption = "地圖元件載入唔到。";
+      else if (userFix && walkRoute) caption = "步行路線約 " + Math.round(walkRoute.distanceM) + " 米" + (walkLoading ? "，更新緊。" : "。");
+      else if (userFix && walkError) caption = "未有步行路線，圖上虛線只係直線。";
+      else if (userFix) caption = "計緊步行路線…";
+      setText("mapCaption", caption);
+
+      geoRetry.hidden = !(geoError === "denied" || geoError === "unavailable" || geoError === "timeout");
+      appleMap.href = appleHref();
+      appleMap.textContent = userFix ? "用 Apple 地圖行去" : "用 Apple 地圖睇車站";
+
+      let foot = "呢頁用你而家嘅定位計行去車站，同張卡「到站減 " + currentMode().leaveAheadMin + " 分鐘」係兩件事。";
+      if (userFix && userFix.accuracy != null) foot += "定位誤差約 " + Math.round(userFix.accuracy) + " 米。";
+      foot += "計行路時會將你嘅位置同車站交俾公開步行路線服務，呢頁唔會儲存。版 3。";
+      setText("detailFoot", foot);
+    }
+
+    function openDetail(card) {
+      if (!Walk || !card || !card.eta || detailOpen) return;
+      detailOpen = true;
+      detail = {
+        snapshot: snapBus(card),
+        stop: stopForMode(mode),
+        unmatched: false
+      };
+      walkRoute = null;
+      walkError = null;
+      walkLoading = false;
+      routeFrom = null;
+      routeGen += 1;
+      detailEl.classList.add("open");
+      document.body.classList.add("detail-open");
+      paintDetail(new Date());
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { ensureMap(); });
+      });
+      startGeo();
+      if (userFix) maybeRoute(true);
+      history.pushState({ eta42c: "detail" }, "");
+      detailBack.focus();
+    }
+
+    function teardownDetail() {
+      if (!detailOpen) return;
+      detailOpen = false;
+      detail = null;
+      routeGen += 1;
+      walkLoading = false;
+      stopGeo();
+      destroyMap();
+      detailEl.classList.remove("open");
+      document.body.classList.remove("detail-open");
+    }
+
+    function closeDetailFromButton() {
+      if (!detailOpen) return;
+      if (history.state && history.state.eta42c === "detail") history.back();
+      else teardownDetail();
+    }
+
+    function cardFromEvent(e) {
+      const card = e.target.closest(".card.tappable");
+      if (!card || !main.contains(card)) return null;
+      const idx = Number(card.getAttribute("data-idx"));
+      return renderedCards[idx] || null;
+    }
+
     refreshBtn.addEventListener("click", function () {
       loadEta(true);
     });
 
+    main.addEventListener("click", function (e) {
+      const card = cardFromEvent(e);
+      if (card) openDetail(card);
+    });
+    main.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const card = cardFromEvent(e);
+      if (!card) return;
+      e.preventDefault();
+      openDetail(card);
+    });
+    detailBack.addEventListener("click", closeDetailFromButton);
+    geoRetry.addEventListener("click", function () {
+      stopGeo();
+      geoError = null;
+      startGeo();
+      paintDetail(new Date());
+    });
+    mapFitBtn.addEventListener("click", function () {
+      mapState.userPanned = false;
+      fitMap(true);
+    });
+    window.addEventListener("popstate", function () {
+      if (detailOpen) teardownDetail();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && detailOpen) {
+        e.preventDefault();
+        closeDetailFromButton();
+      }
+    });
+
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible") loadEta(false);
+      if (document.visibilityState === "visible") {
+        loadEta(false);
+        if (detailOpen && geoError !== "denied") {
+          stopGeo();
+          startGeo();
+        }
+      } else if (detailOpen) {
+        stopGeo();
+      }
     });
 
     tickTimer = setInterval(function () {
-      if (lastPayload) render();
+      if (lastPayload || lastError || detailOpen) render();
     }, 1000);
 
     // Expose helpers for verification / unit tests (not used by the UI).
@@ -863,6 +1674,7 @@
       TZ: TZ,
       MODES: MODES,
       Core: Core,
+      Walk: Walk,
       parseEtaDate: parseEtaDate,
       isWantedTrip: isWantedTrip,
       selectBoard: selectBoard,
