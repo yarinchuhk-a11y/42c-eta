@@ -1,72 +1,7 @@
 import { designBeam } from "./cop2013.js";
 
-const PRESETS = {
-  office: {
-    label: "Office beam",
-    values: {
-      b: 300, h: 600, cover: 30, linkDia: 10, tensionBar: 25, compressionBar: 20,
-      hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 250, V: 180, betaB: "",
-      exposure: "1", span: "7500", support: "continuous", restraint: "",
-    },
-  },
-  double: {
-    label: "Double steel",
-    values: {
-      b: 300, h: 600, cover: 30, linkDia: 10, tensionBar: 25, compressionBar: 20,
-      hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 500, V: 220, betaB: "",
-      exposure: "1", span: "7500", support: "continuous", restraint: "",
-    },
-  },
-  shear: {
-    label: "Shear limit",
-    values: {
-      b: 250, h: 450, cover: 30, linkDia: 10, tensionBar: 20, compressionBar: 16,
-      hagg: 20, fcu: 30, fy: 500, fyv: 500, M: 100, V: 600, betaB: "",
-      exposure: "1", span: "", support: "simple", restraint: "",
-    },
-  },
-};
-
 const form = document.querySelector("#beam-form");
 const output = document.querySelector("#output");
-const exampleList = document.querySelector("#example-list");
-
-function supportLabel(support) {
-  if (support === "continuous") return "continuous";
-  if (support === "cantilever") return "cantilever";
-  return "simply supported";
-}
-
-function modeLabel(result) {
-  if (!result.flexure || result.flexure.mode !== "double") return "Singly reinforced";
-  if (result.flexure.K > result.flexure.kPrime) return "Doubly reinforced (K > K′)";
-  return "Doubly reinforced";
-}
-
-function renderExamples() {
-  exampleList.innerHTML = Object.entries(PRESETS).map(([id, preset]) => {
-    const result = designBeam(preset.values);
-    const input = preset.values;
-    const span = input.span === "" || input.span == null
-      ? "span not entered"
-      : `span ${fmt(Number(input.span), 0)} mm`;
-    const over = result.shear && result.shear.v > result.shear.vmax + 1e-6;
-    const failNote = !result.ok && over
-      ? `<p class="example-note">Shear stress exceeds the limit. Links cannot correct it.</p>`
-      : "";
-    return `<article class="example" id="example-${id}">
-      <header>
-        <h3>${esc(preset.label)}</h3>
-        <div class="tag ${result.ok ? "pass" : "fail"}">${result.ok ? "Pass" : "Fail"}</div>
-      </header>
-      <p class="example-inputs">${fmt(input.b, 0)} × ${fmt(input.h, 0)} mm · cover ${fmt(input.cover, 0)} mm<br>M ${fmt(input.M, 0)} kNm · V ${fmt(input.V, 0)} kN · fcu ${fmt(input.fcu, 0)}<br>${esc(span)} · ${esc(supportLabel(input.support))}</p>
-      <p class="example-mode">${esc(modeLabel(result))}</p>
-      ${renderBars(result)}
-      ${failNote}
-      <button type="button" data-preset="${id}">Open in calculator</button>
-    </article>`;
-  }).join("");
-}
 
 function readForm() {
   const data = new FormData(form);
@@ -84,26 +19,14 @@ function readForm() {
     fyv: value("fyv"),
     M: value("M"),
     V: value("V"),
+    T: value("T"),
+    Ms: value("Ms"),
+    crackCase: value("crackCase"),
     betaB: value("betaB"),
-    exposure: value("exposure"),
     span: value("span"),
     support: value("support"),
     restraint: value("restraint"),
   };
-}
-
-function applyPreset(id, { scroll = false } = {}) {
-  const preset = PRESETS[id];
-  if (!preset) return;
-  for (const [key, val] of Object.entries(preset.values)) {
-    const field = form.elements.namedItem(key);
-    if (field) field.value = val;
-  }
-  for (const article of exampleList.querySelectorAll(".example")) {
-    article.classList.toggle("is-loaded", article.id === `example-${id}`);
-  }
-  render();
-  if (scroll) document.querySelector("#calculator").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function render() {
@@ -118,7 +41,7 @@ function render() {
     hagg: numeric.hagg, fcu: numeric.fcu, fy: numeric.fy, fyv: numeric.fyv,
     M: numeric.M, V: numeric.V,
   }).some((item) => Number.isNaN(item))) {
-    output.innerHTML = `<div class="alert">Enter the full section, materials and forces. Only βb, span and the clear distance between lateral restraints may be left blank.</div>`;
+    output.innerHTML = `<div class="alert">Enter the full section, materials and forces. βb, service moment, span and the clear distance between lateral restraints may be left blank. Blank torsion is taken as zero.</div>`;
     return;
   }
   const result = designBeam(numeric);
@@ -134,6 +57,7 @@ function renderResult(result) {
   return `
     ${verdict(result.ok, result.ok ? "The section meets the code limits checked in this version." : "One or more items do not meet the code limits. Do not treat this result as an adequate design.")}
     ${renderBars(result)}
+    ${renderService(result)}
     ${renderFigure(result)}
     <section class="panel">
       <h2>Limit checks</h2>
@@ -178,6 +102,26 @@ function renderBars(result) {
     cards.push(card("Links", "Cannot provide links", result.shear ? `required ${fmt(result.shear.asvPerS, 3)} mm²/mm` : ""));
   }
   return `<div class="bars">${cards.join("")}</div>`;
+}
+
+function renderService(result) {
+  const cards = [];
+  const torsion = result.torsion;
+  if (torsion && torsion.vt != null) {
+    const bars = torsion.bars && torsion.bars.feasible
+      ? `${torsion.bars.count}T${torsion.bars.diameter} additional`
+      : (torsion.active ? "Longitudinal torsion steel" : "No torsion steel");
+    cards.push(card("Torsion", `vt = ${fmt(torsion.vt, 3)}`, bars));
+  }
+  if (result.crack) {
+    cards.push(card("Crack width", `${fmt(result.crack.width, 3)} mm`, `limit ${fmt(result.crack.limit, 1)} mm`));
+  }
+  if (result.deflection && result.deflection.checked && result.deflection.allowable != null) {
+    cards.push(card("Deflection", `l/d = ${fmt(result.deflection.actual, 2)}`, `allowable ${fmt(result.deflection.allowable, 2)}`));
+  } else if (result.deflection && result.deflection.code === "cantilever-long") {
+    cards.push(card("Deflection", "Calculate", "cantilever over 10 m"));
+  }
+  return cards.length ? `<div class="bars">${cards.join("")}</div>` : "";
 }
 
 function card(role, title, meta) {
@@ -288,15 +232,5 @@ function esc(value) {
   }[char]));
 }
 
-exampleList.addEventListener("click", (event) => {
-  const button = event.target.closest("button");
-  if (button) applyPreset(button.dataset.preset, { scroll: true });
-});
-form.addEventListener("input", () => {
-  for (const article of exampleList.querySelectorAll(".example")) article.classList.remove("is-loaded");
-  render();
-});
-
-renderExamples();
-const initialCase = new URLSearchParams(location.search).get("case");
-applyPreset(PRESETS[initialCase] ? initialCase : "office");
+form.addEventListener("input", render);
+render();

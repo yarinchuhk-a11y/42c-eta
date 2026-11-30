@@ -5,6 +5,20 @@
  * and April 2024 amendments. Clause numbers below are citations only.
  */
 
+import {
+  crackedSection,
+  designCrackWidth,
+  estimatedServiceStress,
+  linkCentreDimensions,
+  serviceStressFromMoment,
+  spanDepthCheck,
+  suggestTorsionBars,
+  torsionLinkDemand,
+  torsionLongitudinalArea,
+  torsionStressLimits,
+  torsionalShearStress,
+} from "./torsion-sls.js";
+
 export const BAR_DIAMETERS = [10, 12, 16, 20, 25, 32, 40];
 
 export const STEEL_FACTOR = 0.87;
@@ -572,6 +586,8 @@ export function selectLinks({
   compression = null,
   preferredDiameter = 10,
   largestLongitudinal = 10,
+  torsionAsvPerS = 0,
+  torsionSpacingLimit = Infinity,
 }) {
   if (!(asvPerS > 0) || !(d > 0)) return { feasible: false, code: "input" };
   let spacingLimit = 0.75 * d;
@@ -593,7 +609,14 @@ export function selectLinks({
       if (!linksFit(b, cover, diameter, legs, d, tension, compression)) continue;
       const providedArea = legs * barArea(diameter);
       const sFromArea = providedArea / asvPerS;
-      const choices = practicalSpacings(Math.min(spacingLimit, sFromArea));
+      let cap = Math.min(spacingLimit, sFromArea);
+      let notes = limitNotes;
+      if (torsionAsvPerS > 0) {
+        const sFromTorsion = (2 * barArea(diameter)) / torsionAsvPerS;
+        cap = Math.min(cap, torsionSpacingLimit, sFromTorsion);
+        notes = limitNotes.concat("6.3.7");
+      }
+      const choices = practicalSpacings(cap);
       if (choices.length === 0) continue;
       const spacing = choices[choices.length - 1];
       const candidate = {
@@ -601,10 +624,11 @@ export function selectLinks({
         diameter,
         legs,
         spacing,
-        spacingLimit,
-        limitNotes,
+        spacingLimit: torsionAsvPerS > 0 ? Math.min(spacingLimit, torsionSpacingLimit) : spacingLimit,
+        limitNotes: notes,
         area: providedArea,
         asvPerS: providedArea / spacing,
+        outerAsvPerS: (2 * barArea(diameter)) / spacing,
         minDia,
       };
       const rank = [
@@ -684,6 +708,218 @@ function pushCheck(checks, check) {
  * Full rectangular-beam design. Lengths mm, stresses N/mm², M in kNm, V in kN.
  * betaB omitted or null: redistribution not exceeding 10% (eq 6.8).
  */
+function assessServiceability(data, geom, flex, shear, links, tension, compression) {
+  const checks = [];
+  const notes = [];
+  const steps = [];
+  const linkDia = links && links.feasible ? links.diameter : data.linkDia;
+  const torsion = torsionLinkOptions(data, linkDia);
+  let torsionResult = null;
+  if (data.T > 0) {
+    torsionResult = { ...torsion, bars: null };
+    if (torsion.invalid || !(torsion.x1 > 0)) {
+      checks.push({
+        id: "torsion-geometry",
+        pass: false,
+        clause: "6.3.6",
+        detail: "The cover and link diameter leave no room for a closed torsion link.",
+      });
+    } else {
+      const small = torsion.y1 < 550;
+      const vtCap = small ? torsion.vtu * torsion.y1 / 550 : torsion.vtu;
+      const combined = (shear && Number.isFinite(shear.v) ? shear.v : 0) + torsion.vt;
+      const stressPass = combined <= torsion.vtu + 1e-6 && torsion.vt <= vtCap + 1e-6;
+      checks.push({
+        id: "torsion-stress",
+        pass: stressPass,
+        clause: "6.3.4 / Table 6.17",
+        detail: `vt = ${fmt(torsion.vt, 3)} N/mm², vt,min = ${fmt(torsion.vtMin, 3)} N/mm². v + vt = ${fmt(combined, 3)} N/mm²; limit vtu = ${fmt(torsion.vtu, 3)} N/mm².${small ? ` y1 = ${fmt(torsion.y1, 1)} mm < 550 mm, so vt is also limited to vtu y1/550 = ${fmt(vtCap, 3)} N/mm².` : ""}`,
+      });
+      if (!torsion.active) {
+        checks.push({
+          id: "torsion-reinforcement",
+          pass: true,
+          clause: "6.3.5 / Table 6.18",
+          detail: `vt does not exceed vt,min. No torsion reinforcement is required. x1 = ${fmt(torsion.x1, 1)} mm, y1 = ${fmt(torsion.y1, 1)} mm.`,
+        });
+      } else {
+        const provided = links && links.feasible ? links.outerAsvPerS : 0;
+        const linksPass = links && links.feasible && provided + 1e-9 >= torsion.asvPerS && links.spacing <= torsion.spacingLimit + 1e-6;
+        const asLong = linksPass ? torsionLongitudinalArea(provided, torsion.x1, torsion.y1, data.fy, data.fyv) : torsionLongitudinalArea(torsion.asvPerS, torsion.x1, torsion.y1, data.fy, data.fyv);
+        const bars = suggestTorsionBars(asLong, torsion.x1, torsion.y1);
+        torsionResult.bars = bars;
+        torsionResult.asLong = asLong;
+        checks.push({
+          id: "torsion-links",
+          pass: linksPass,
+          clause: "6.67 / 6.3.7 / Table 6.18",
+          detail: linksPass
+            ? `${links.text}. Two outer legs give Asv/sv = ${fmt(provided, 3)} mm²/mm; equation 6.67 requires ${fmt(torsion.asvPerS, 3)} mm²/mm. Spacing limit ${fmt(torsion.spacingLimit, 0)} mm. These links are in addition to the shear links and are provided by the same cage.`
+            : `Equation 6.67 requires Asv/sv = ${fmt(torsion.asvPerS, 3)} mm²/mm from the two outer legs, at not more than ${fmt(torsion.spacingLimit, 0)} mm. The shear-link selection cannot provide that.`,
+        });
+        checks.push({
+          id: "torsion-longitudinal",
+          pass: bars.feasible,
+          clause: "6.68 / 6.3.8",
+          detail: bars.feasible
+            ? `Additional longitudinal torsion steel As = ${fmt(asLong, 0)} mm². Provide ${bars.count}T${bars.diameter} (${fmt(bars.area, 0)} mm²), one bar in each corner, with a clear gap not greater than 300 mm. This steel is in addition to the flexural steel.`
+            : `Equation 6.68 requires ${fmt(asLong, 0)} mm² of additional longitudinal steel. It cannot be arranged in T10–T40 at the spacing in clause 6.3.8.`,
+        });
+        notes.push({
+          id: "torsion-extend",
+          clause: "6.3.8 / 9.2.3",
+          text: "Torsion links are closed. The torsion reinforcement should extend at least the larger section dimension beyond the point where it is no longer required.",
+        });
+      }
+    }
+    steps.push({
+      group: "Torsion", symbol: "vt", value: torsion.vt, digits: 3, unit: "N/mm²", clause: "Eq. 6.65",
+      detail: `2T / (hmin² (hmax − hmin/3)), hmax = ${fmt(torsion.hmax, 0)} mm, hmin = ${fmt(torsion.hmin, 0)} mm`,
+    });
+  } else {
+    notes.push({
+      id: "torsion-zero",
+      clause: "6.3.1",
+      text: "Torsional moment was not entered, so torsion reinforcement is not designed. Where the design relies on torsional resistance, enter T.",
+    });
+  }
+
+  let crack = null;
+  if (flex && flex.As > 0 && tension && tension.feasible && geom && geom.d > 0) {
+    const section = crackedSection({
+      b: data.b,
+      d: geom.d,
+      dPrime: geom.dPrime,
+      As: tension.area,
+      AsPrime: compression && compression.feasible ? compression.area : 0,
+      fcu: data.fcu,
+    });
+    const beta = flex.redistribution && flex.redistribution.entered ? flex.redistribution.betaB : null;
+    let fs;
+    let fsBasis;
+    if (data.Ms != null) {
+      fs = serviceStressFromMoment({
+        Ms: data.Ms,
+        b: data.b,
+        d: geom.d,
+        dPrime: geom.dPrime,
+        x: section.x,
+        As: tension.area,
+        AsPrime: compression && compression.feasible ? compression.area : 0,
+        modular: section.modular,
+      });
+      fsBasis = "service moment";
+    } else {
+      fs = estimatedServiceStress(data.fy, flex.As, tension.area, beta);
+      fsBasis = "Table 7.4 note 2";
+    }
+    const limit = data.crackCase === "water" ? 0.2 : 0.3;
+    crack = designCrackWidth({
+      b: data.b,
+      h: data.h,
+      d: geom.d,
+      x: section.x,
+      As: tension.area,
+      fs,
+      fy: data.fy,
+      coverToSteel: data.cover + linkDia,
+      diameter: tension.diameter,
+      count: tension.countPerLayer,
+      limit,
+    });
+    crack.fsBasis = fsBasis;
+    crack.ms = data.Ms;
+    checks.push({
+      id: "crack-width",
+      pass: crack.pass,
+      clause: "7.2.3 / Table 7.1",
+      detail: crack.strainLimited
+        ? `Calculated surface crack width ${fmt(crack.width, 3)} mm at the ${crack.point}. Limit ${fmt(crack.limit, 1)} mm (${data.crackCase === "water" ? "water-retaining" : "building, exposure conditions 1 to 4"}). fs = ${fmt(crack.fs, 1)} N/mm² from ${fsBasis}${beta == null && data.Ms == null ? " with βb = 1" : ""}.`
+        : `fs = ${fmt(fs, 1)} N/mm² exceeds 0.8 fy, so equation 7.1 is outside the range stated in clause 7.2.3.`,
+    });
+    steps.push({
+      group: "Crack width", symbol: "w", value: crack.width, digits: 3, unit: "mm", clause: "Eq. 7.1",
+      detail: `${crack.point}. εm from equation 7.2. x = ${fmt(section.x, 1)} mm.`,
+    });
+  } else {
+    notes.push({
+      id: "crack-unavailable",
+      clause: "7.2.3",
+      text: "Crack width was not calculated because the tension reinforcement could not be arranged.",
+    });
+  }
+
+  let deflection = null;
+  if (data.span != null && data.span > 0 && flex && flex.As > 0 && geom && geom.d > 0) {
+    const beta = flex.redistribution && flex.redistribution.entered ? flex.redistribution.betaB : null;
+    const fs = crack ? crack.fs : estimatedServiceStress(data.fy, flex.As, tension && tension.feasible ? tension.area : flex.As, beta);
+    const asPrime = compression && compression.feasible ? compression.area : 0;
+    deflection = spanDepthCheck({
+      span: data.span,
+      d: geom.d,
+      b: data.b,
+      support: data.support,
+      M: data.M,
+      fs,
+      asPrime,
+    });
+    if (deflection.checked && deflection.code === "cantilever-long") {
+      checks.push({
+        id: "deflection",
+        pass: false,
+        clause: "7.3.4.3",
+        detail: `Span ${fmt(data.span / 1000, 2)} m exceeds 10 m. Clause 7.3.4.3 says a cantilever of this length is not covered by Table 7.3 and has to be justified by calculation. Clause 7.3.5 needs the coefficient K from Table 7.6, which the Code gives only as diagrams.`,
+      });
+    } else if (deflection.checked) {
+      checks.push({
+        id: "deflection",
+        pass: deflection.pass,
+        clause: deflection.clause,
+        detail: `l/d = ${fmt(deflection.actual, 2)}. Allowable ${fmt(deflection.allowable, 2)} (basic ${fmt(deflection.basic, 0)} × ${fmt(deflection.factorTension, 3)} × ${fmt(deflection.factorCompression, 3)}${deflection.longSpanFactor < 1 ? ` × ${fmt(deflection.longSpanFactor, 3)}` : ""}). fs = ${fmt(deflection.fs, 1)} N/mm². M/bd² = ${fmt(deflection.mOverBd2, 3)} N/mm².`,
+      });
+      steps.push({
+        group: "Deflection", symbol: "l/d", value: deflection.actual, digits: 2, unit: "", clause: "7.3.4",
+        detail: `Allowable ${fmt(deflection.allowable, 2)}.`,
+      });
+    }
+  } else if (!(data.span > 0)) {
+    notes.push({
+      id: "deflection-span",
+      clause: "7.3.4",
+      text: "Deflection was not checked because the span was not entered.",
+    });
+  }
+
+  return { checks, notes, steps, torsion: torsionResult, crack, deflection };
+}
+
+function torsionLinkOptions(data, linkDia) {
+  if (!(data.T > 0)) {
+    return { torsionAsvPerS: 0, torsionSpacingLimit: Infinity, active: false };
+  }
+  const box = linkCentreDimensions(data.b, data.h, data.cover, linkDia);
+  const stress = torsionalShearStress(data.b, data.h, data.T);
+  const limits = torsionStressLimits(data.fcu);
+  if (!(box.x1 > 0) || !(box.y1 > 0)) {
+    return { torsionAsvPerS: 0, torsionSpacingLimit: Infinity, active: false, invalid: true, ...box, ...stress, ...limits };
+  }
+  if (stress.vt <= limits.vtMin + 1e-12) {
+    return { torsionAsvPerS: 0, torsionSpacingLimit: Infinity, active: false, ...box, ...stress, ...limits };
+  }
+  const demand = torsionLinkDemand({
+    T: data.T, x1: box.x1, y1: box.y1, fy: data.fy, fyv: data.fyv,
+  });
+  return {
+    torsionAsvPerS: demand.asvPerS,
+    torsionSpacingLimit: demand.spacingLimit,
+    active: true,
+    ...box,
+    ...stress,
+    ...limits,
+    ...demand,
+  };
+}
+
 export function designBeam(input) {
   const checks = [];
   const notes = baseNotes();
@@ -707,12 +943,19 @@ export function designBeam(input) {
     fyv: Number(input.fyv),
     M: Number(input.M),
     V: Number(input.V),
+    T: input.T === "" || input.T === undefined || input.T === null ? 0 : Number(input.T),
+    Ms: input.Ms === "" || input.Ms === undefined || input.Ms === null ? null : Number(input.Ms),
+    crackCase: input.crackCase === "water" ? "water" : "building",
     betaB: input.betaB === "" || input.betaB === undefined || input.betaB === null ? null : Number(input.betaB),
-    exposure: input.exposure === "" || input.exposure === undefined ? 1 : Number(input.exposure),
+    exposure: input.exposure === "" || input.exposure === undefined || input.exposure === null ? null : Number(input.exposure),
     span: input.span === "" || input.span === undefined || input.span === null ? null : Number(input.span),
     support: input.support || "simple",
     restraint: input.restraint === "" || input.restraint === undefined || input.restraint === null ? null : Number(input.restraint),
   };
+
+  if (!(data.T >= 0) || (data.Ms !== null && !(data.Ms >= 0))) {
+    return finish({ ok: false, code: "input", checks, notes, steps, input: data });
+  }
 
   if (data.betaB !== null && !(data.betaB > 0)) {
     pushCheck(checks, {
@@ -838,6 +1081,7 @@ export function designBeam(input) {
       nextTension.feasible ? nextTension.diameter : data.tensionBar,
       nextCompression && nextCompression.feasible ? nextCompression.diameter : 0,
     );
+    const torsionLinks = torsionLinkOptions(data, linkDia);
     const nextLinks = selectLinks({
       b: data.b,
       d: trialGeom.d,
@@ -847,6 +1091,8 @@ export function designBeam(input) {
       compression: nextCompression && nextCompression.feasible ? nextCompression : null,
       preferredDiameter: data.linkDia,
       largestLongitudinal: largestBar,
+      torsionAsvPerS: torsionLinks.torsionAsvPerS,
+      torsionSpacingLimit: torsionLinks.torsionSpacingLimit,
     });
     const nextLinkDia = nextLinks.feasible ? nextLinks.diameter : linkDia;
     const stableTension = sameBars(tension, nextTension);
@@ -886,6 +1132,7 @@ export function designBeam(input) {
     withMinLinks: true,
   });
   if (!links || !links.feasible) {
+    const torsionLinks = torsionLinkOptions(data, linkDia);
     links = selectLinks({
       b: data.b,
       d: geom.d,
@@ -895,6 +1142,8 @@ export function designBeam(input) {
       compression: compression && compression.feasible ? compression : null,
       preferredDiameter: linkDia,
       largestLongitudinal: tension && tension.feasible ? tension.diameter : data.tensionBar,
+      torsionAsvPerS: torsionLinks.torsionAsvPerS,
+      torsionSpacingLimit: torsionLinks.torsionSpacingLimit,
     });
   }
 
@@ -1162,6 +1411,11 @@ export function designBeam(input) {
     });
   }
 
+  const service = assessServiceability(data, geom, flex, shear, links, tension, compression);
+  for (const check of service.checks) passing = pushCheck(checks, check) && passing;
+  notes.push(...service.notes);
+  steps.push(...service.steps);
+
   return finish({
     ok: passing && checks.every((check) => check.pass !== false),
     checks,
@@ -1175,6 +1429,9 @@ export function designBeam(input) {
     tension,
     compression: flex && flex.mode === "double" ? compression : null,
     links,
+    torsion: service.torsion,
+    crack: service.crack,
+    deflection: service.deflection,
     sideBars: sides,
     spacingLimit: sMax,
     linkDiameterUsed: linkDia,
@@ -1201,7 +1458,7 @@ function baseNotes() {
     {
       id: "scope",
       clause: "6.1.2",
-      text: "This version covers flexure and shear of a rectangular section only. Flanged beams, torsion, biaxial bending, combined axial force and moment, prestress, strut-and-tie, and direct calculation of deflection and crack width are not included.",
+      text: "This version covers flexure, shear and torsion of a rectangular section, the surface crack width from equations 7.1 and 7.2, and the span/effective-depth deflection check in clause 7.3.4. Flanged beams, biaxial bending, combined axial force and moment, prestress and strut-and-tie are not included.",
     },
     {
       id: "axial",
@@ -1216,7 +1473,7 @@ function baseNotes() {
     {
       id: "sls",
       clause: "7",
-      text: "Direct calculation of deflection and crack width is not included. The maximum clear spacing of tension bars has been checked with equation 9.1.",
+      text: "Crack width uses equations 7.1 and 7.2. Deflection uses the span/effective-depth limits in clause 7.3.4. A curvature calculation under clause 7.3.5 is not carried out: Table 7.6 gives the coefficient K only as diagrams. Bar spacing is also checked with equation 9.1.",
     },
     {
       id: "ductility",
