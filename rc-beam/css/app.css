@@ -172,6 +172,32 @@ h1 {
   font-weight: 650;
 }
 
+.provided-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.provided-head h2 { margin: 0; flex: 1 1 auto; }
+
+.provided-reset {
+  margin-left: auto;
+  flex: none;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.span-2 { grid-column: 1 / -1; }
+
+.provided-panel .group-label { margin: 2px 0 0; }
+
+.provided-panel .lede:last-child { margin: 10px 0 0; }
+
 .grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

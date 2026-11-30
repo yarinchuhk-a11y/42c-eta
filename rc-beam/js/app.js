@@ -1,7 +1,25 @@
-import { designBeam } from "./cop2013.js";
+import { designBeam, spacingFieldFromCount } from "./cop2013.js";
 
 const form = document.querySelector("#beam-form");
-const output = document.querySelector("#output");
+const summary = document.querySelector("#output-summary");
+const detail = document.querySelector("#output-detail");
+const panel = document.querySelector("#provided-panel");
+const providedNote = document.querySelector("#provided-note");
+const providedTag = document.querySelector("#provided-tag");
+const providedReadout = document.querySelector("#provided-readout");
+const providedReset = document.querySelector("#provided-reset");
+const compressionBlock = document.querySelector("#prov-compression");
+const tensionSize = document.querySelector("#prov-tension-size");
+const tensionSpacing = document.querySelector("#prov-tension-spacing");
+const tensionLayers = document.querySelector("#prov-tension-layers");
+const compressionSize = document.querySelector("#prov-compression-size");
+const compressionSpacing = document.querySelector("#prov-compression-spacing");
+const compressionLayers = document.querySelector("#prov-compression-layers");
+const linkSize = document.querySelector("#prov-link-size");
+const linkSpacing = document.querySelector("#prov-link-spacing");
+const linkLegs = document.querySelector("#prov-link-legs");
+
+let userProvided = false;
 
 function readForm() {
   const data = new FormData(form);
@@ -41,22 +59,32 @@ function render() {
     hagg: numeric.hagg, fcu: numeric.fcu, fy: numeric.fy, fyv: numeric.fyv,
     M: numeric.M, V: numeric.V,
   }).some((item) => Number.isNaN(item))) {
-    output.innerHTML = `<div class="alert">Enter the full section, materials and forces. βb, service moment, span and the clear distance between lateral restraints may be left blank. Blank torsion is taken as zero.</div>`;
+    summary.innerHTML = `<div class="alert">Enter the full section, materials and forces. βb, service moment, span and the clear distance between lateral restraints may be left blank. Blank torsion is taken as zero.</div>`;
+    detail.innerHTML = "";
+    panel.hidden = true;
     return;
   }
+  if (userProvided) numeric.provided = readProvidedFields();
   const result = designBeam(numeric);
-  output.innerHTML = renderResult(result);
+  const parts = renderResult(result);
+  summary.innerHTML = parts.summary;
+  detail.innerHTML = parts.detail;
+  updatePanel(result);
 }
 
 function renderResult(result) {
   if (!result.flexure || result.flexure.As == null) {
     const failed = (result.checks || []).map(renderCheck).join("");
-    return `${verdict(false, "The input cannot complete a rectangular-section calculation.")}${failed ? `<section class="panel"><h2>Checks</h2><div class="checks">${failed}</div></section>` : ""}<section class="panel"><h2>Not in this version</h2>${renderNotes(result.notes)}</section>`;
+    return {
+      summary: `${verdict(false, "The input cannot complete a rectangular-section calculation.")}${failed ? `<section class="panel"><h2>Checks</h2><div class="checks">${failed}</div></section>` : ""}`,
+      detail: `<section class="panel"><h2>Not in this version</h2>${renderNotes(result.notes)}</section>`,
+    };
   }
   const groups = groupSteps(result.steps || []);
-  return `
-    ${verdict(result.ok, result.ok ? "The section meets the code limits checked in this version." : "One or more items do not meet the code limits. Do not treat this result as an adequate design.")}
-    ${renderBars(result)}
+  const banner = verdict(result.ok, verdictText(result));
+  return {
+    summary: `${banner}${renderBars(result)}`,
+    detail: `
     ${renderService(result)}
     ${renderFigure(result)}
     <section class="panel">
@@ -70,7 +98,104 @@ function renderResult(result) {
     <section class="panel">
       <h2>Not in this version</h2>
       ${renderNotes(result.notes)}
-    </section>`;
+    </section>`,
+  };
+}
+
+function verdictText(result) {
+  if (!userProvided) {
+    return result.ok
+      ? "The section meets the code limits checked in this version."
+      : "One or more items do not meet the code limits. Do not treat this result as an adequate design.";
+  }
+  return result.ok
+    ? "The provided reinforcement meets the required steel and the detailing limits checked in this version."
+    : "The provided reinforcement does not meet the required steel or a detailing limit. Do not treat this result as an adequate design.";
+}
+
+function readProvidedFields() {
+  const provided = {
+    tension: {
+      diameter: tensionSize.value,
+      spacing: tensionSpacing.value,
+      layers: tensionLayers.value,
+    },
+    links: {
+      diameter: linkSize.value,
+      spacing: linkSpacing.value,
+      legs: linkLegs.value,
+    },
+  };
+  if (!compressionBlock.hidden) {
+    provided.compression = {
+      diameter: compressionSize.value,
+      spacing: compressionSpacing.value,
+      layers: compressionLayers.value,
+    };
+  }
+  return provided;
+}
+
+function fillBarFields(size, spacing, layers, bars, result) {
+  if (!bars || !bars.feasible || !result.input) {
+    size.value = "";
+    spacing.value = "";
+    layers.value = "1";
+    return;
+  }
+  const linkDia = result.linkDiameterUsed || result.input.linkDia;
+  size.value = String(bars.diameter);
+  layers.value = String(bars.layers || 1);
+  const centres = spacingFieldFromCount({
+    b: result.input.b,
+    cover: result.input.cover,
+    linkDia,
+    diameter: bars.diameter,
+    count: bars.countPerLayer,
+  });
+  spacing.value = centres == null ? "" : String(centres);
+}
+
+function fillFromResult(result) {
+  fillBarFields(tensionSize, tensionSpacing, tensionLayers, result.tension, result);
+  fillBarFields(compressionSize, compressionSpacing, compressionLayers, result.compression, result);
+  if (result.links && result.links.feasible) {
+    linkSize.value = String(result.links.diameter);
+    linkSpacing.value = String(result.links.spacing);
+    linkLegs.value = String(result.links.legs);
+  }
+}
+
+function readoutText(result) {
+  const parts = [];
+  if (result.tension && result.tension.text) parts.push(result.tension.feasible ? result.tension.text : "Tension bars do not fit");
+  if (result.flexure && result.flexure.mode === "double") {
+    parts.push(result.compression && result.compression.feasible ? result.compression.text : "Compression bars do not fit");
+  }
+  if (result.links && result.links.text) parts.push(result.links.feasible ? result.links.text : "Links do not fit");
+  return parts.join(" · ");
+}
+
+function updatePanel(result) {
+  const show = Boolean(result && (result.tension || result.links || userProvided));
+  panel.hidden = !show;
+  if (!show) return;
+  const showCompression = Boolean(result.flexure && result.flexure.mode === "double");
+  if (!userProvided) fillFromResult(result);
+  compressionBlock.hidden = !showCompression;
+  if (userProvided && showCompression && compressionSize.value === "") {
+    fillBarFields(compressionSize, compressionSpacing, compressionLayers, result.compression, result);
+  }
+  providedReadout.textContent = readoutText(result);
+  if (!userProvided) {
+    providedTag.hidden = true;
+    providedNote.textContent = "Automatic arrangement. Change a bar size or spacing to check your own reinforcement.";
+  } else {
+    providedTag.hidden = false;
+    providedTag.textContent = result.ok ? "Pass" : "Fail";
+    providedTag.className = `tag ${result.ok ? "pass" : "fail"}`;
+    providedNote.textContent = "Checking your bars. Reset returns to the automatic arrangement.";
+  }
 }
 
 function verdict(ok, text) {
@@ -236,4 +361,12 @@ function esc(value) {
 }
 
 form.addEventListener("input", render);
+panel.addEventListener("input", () => {
+  userProvided = true;
+  render();
+});
+providedReset.addEventListener("click", () => {
+  userProvided = false;
+  render();
+});
 render();
