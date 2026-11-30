@@ -87,26 +87,73 @@ h1 {
 
 .mark svg { width: 36px; height: 36px; }
 
-.presets {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px;
-  margin: 14px 0;
+.examples { margin: 16px 0 8px; }
+
+.examples > h2, .section-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  font-weight: 650;
 }
 
-.presets button, .details summary {
+.lede {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.example {
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.example header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.example h3 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.example-inputs, .example-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.example-mode {
+  margin: 8px 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.example .bars { margin-bottom: 8px; }
+
+.example button, .details summary {
   background: transparent;
   border: 1px solid var(--line-strong);
   min-height: 44px;
-  padding: 8px 6px;
+  padding: 8px 10px;
   font-size: 13px;
   line-height: 1.25;
 }
 
-.presets button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper-2);
-}
+.example button { width: 100%; }
+
+.example.is-loaded { border-color: var(--ink); }
+
+.section-title { margin: 18px 0 10px; }
 
 .panel {
   background: var(--paper-2);
@@ -356,12 +403,12 @@ h1 {
 }
 
 @media (max-width: 340px) {
-  .grid, .presets { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: 1fr; }
   h1 { font-size: 24px; }
 }
 
 @media print {
   body { background: white; }
-  .presets { display: none; }
+  .example button { display: none; }
   .app { width: auto; }
 }

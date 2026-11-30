@@ -29,10 +29,44 @@ const PRESETS = {
 
 const form = document.querySelector("#beam-form");
 const output = document.querySelector("#output");
-const presetBar = document.querySelector("#presets");
+const exampleList = document.querySelector("#example-list");
 
-presetBar.innerHTML = Object.entries(PRESETS).map(([id, preset]) =>
-  `<button type="button" data-preset="${id}">${preset.label}</button>`).join("");
+function supportLabel(support) {
+  if (support === "continuous") return "continuous";
+  if (support === "cantilever") return "cantilever";
+  return "simply supported";
+}
+
+function modeLabel(result) {
+  if (!result.flexure || result.flexure.mode !== "double") return "Singly reinforced";
+  if (result.flexure.K > result.flexure.kPrime) return "Doubly reinforced (K > K′)";
+  return "Doubly reinforced";
+}
+
+function renderExamples() {
+  exampleList.innerHTML = Object.entries(PRESETS).map(([id, preset]) => {
+    const result = designBeam(preset.values);
+    const input = preset.values;
+    const span = input.span === "" || input.span == null
+      ? "span not entered"
+      : `span ${fmt(Number(input.span), 0)} mm`;
+    const over = result.shear && result.shear.v > result.shear.vmax + 1e-6;
+    const failNote = !result.ok && over
+      ? `<p class="example-note">Shear stress exceeds the limit. Links cannot correct it.</p>`
+      : "";
+    return `<article class="example" id="example-${id}">
+      <header>
+        <h3>${esc(preset.label)}</h3>
+        <div class="tag ${result.ok ? "pass" : "fail"}">${result.ok ? "Pass" : "Fail"}</div>
+      </header>
+      <p class="example-inputs">${fmt(input.b, 0)} × ${fmt(input.h, 0)} mm · cover ${fmt(input.cover, 0)} mm<br>M ${fmt(input.M, 0)} kNm · V ${fmt(input.V, 0)} kN · fcu ${fmt(input.fcu, 0)}<br>${esc(span)} · ${esc(supportLabel(input.support))}</p>
+      <p class="example-mode">${esc(modeLabel(result))}</p>
+      ${renderBars(result)}
+      ${failNote}
+      <button type="button" data-preset="${id}">Open in calculator</button>
+    </article>`;
+  }).join("");
+}
 
 function readForm() {
   const data = new FormData(form);
@@ -58,17 +92,18 @@ function readForm() {
   };
 }
 
-function applyPreset(id) {
+function applyPreset(id, { scroll = false } = {}) {
   const preset = PRESETS[id];
   if (!preset) return;
   for (const [key, val] of Object.entries(preset.values)) {
     const field = form.elements.namedItem(key);
     if (field) field.value = val;
   }
-  for (const button of presetBar.querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", button.dataset.preset === id ? "true" : "false");
+  for (const article of exampleList.querySelectorAll(".example")) {
+    article.classList.toggle("is-loaded", article.id === `example-${id}`);
   }
   render();
+  if (scroll) document.querySelector("#calculator").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function render() {
@@ -253,14 +288,15 @@ function esc(value) {
   }[char]));
 }
 
-presetBar.addEventListener("click", (event) => {
+exampleList.addEventListener("click", (event) => {
   const button = event.target.closest("button");
-  if (button) applyPreset(button.dataset.preset);
+  if (button) applyPreset(button.dataset.preset, { scroll: true });
 });
 form.addEventListener("input", () => {
-  for (const button of presetBar.querySelectorAll("button")) button.setAttribute("aria-pressed", "false");
+  for (const article of exampleList.querySelectorAll(".example")) article.classList.remove("is-loaded");
   render();
 });
 
+renderExamples();
 const initialCase = new URLSearchParams(location.search).get("case");
 applyPreset(PRESETS[initialCase] ? initialCase : "office");
