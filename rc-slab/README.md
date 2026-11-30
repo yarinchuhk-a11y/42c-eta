@@ -4,7 +4,7 @@ One-way and two-way **solid** slabs to the Hong Kong Buildings Department Code o
 
 This is a calculation aid. It does not replace design review by a qualified engineer.
 
-This is the first page of the pair. The beam calculator is the next page, at `../rc-beam/`.
+This is the first page of the three calculators. The beam is at `../rc-beam/` and the column is at `../rc-column/`.
 
 The design load is 1.4 Gk + 1.6 Qk (Table 2.1, combination 1). Gk is the slab self-weight, 24.5 kN/m³ times the thickness, plus the finishing load. Qk is the live load. Clause 2.3.1.1 takes those characteristic loads from the Code of Practice for Dead and Imposed Loads.
 
