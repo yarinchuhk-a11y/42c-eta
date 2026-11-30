@@ -22,6 +22,22 @@ import {
   estimatedServiceStress,
 } from "../../rc-beam/js/torsion-sls.js";
 
+/** Reinforced concrete, Appendix A of the Code of Practice for Dead and Imposed Loads, which clause 2.3.1.1 adopts for Gk. */
+export const RC_DENSITY = 24.5;
+
+/**
+ * Ultimate uniform load for a slab. Clause 2.3.1.1 and Table 2.1 combination 1:
+ * both dead and imposed loads are adverse, so n = 1.4 Gk + 1.6 Qk.
+ * The glossary gives the same example, F = 1.4 Gk + 1.6 Qk.
+ * Self-weight is 24.5 kN/m³ times the thickness. Finishes are the rest of Gk.
+ */
+export function ultimateSlabLoad({ h, qk, gkFinish }) {
+  const selfWeight = RC_DENSITY * (h / 1000);
+  const gk = selfWeight + gkFinish;
+  const n = 1.4 * gk + 1.6 * qk;
+  return { density: RC_DENSITY, selfWeight, gkFinish, gk, qk, n };
+}
+
 const RATIOS = [1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.75, 2];
 
 /** Table 6.6. Null means that edge does not exist (the em dash in the table). */
@@ -397,8 +413,17 @@ function shearFactorText(concrete) {
   return parts.join("; ");
 }
 
+function recordLoadSteps(steps, loads) {
+  addStep(steps, "Loads", "sw", loads.selfWeight, 2, "kN/m²", "2.3.1.1", `${fmt(loads.density, 1)} kN/m³ × h. Reinforced concrete from the Code of Practice for Dead and Imposed Loads, which this clause adopts for Gk.`);
+  addStep(steps, "Loads", "finishes", loads.gkFinish, 2, "kN/m²", "2.3.1.1", "Superimposed dead load from finishes");
+  addStep(steps, "Loads", "Gk", loads.gk, 2, "kN/m²", "2.3.1.1", "Self-weight + finishes");
+  addStep(steps, "Loads", "Qk", loads.qk, 2, "kN/m²", "2.3.1.1", "Imposed live load");
+  addStep(steps, "Loads", "n", loads.n, 2, "kN/m²", "Table 2.1", "1.4 Gk + 1.6 Qk. Combination 1, both loads adverse.");
+}
+
 function recordSteps(steps, ctx) {
   const { data, action } = ctx;
+  if (data.loads) recordLoadSteps(steps, data.loads);
   const spanM = data.lx / 1000;
   if (action && action.kind === "one") {
     addStep(steps, "Actions", "n", data.n, 2, "kN/m²", action.clause, action.label);
@@ -509,7 +534,8 @@ export function designSlab(input) {
     fcu: Number(input.fcu),
     fy: Number(input.fy),
     fyv: Number(input.fyv),
-    n: Number(input.n),
+    qk: input.qk === "" || input.qk == null ? NaN : Number(input.qk),
+    gkFinish: input.gkFinish === "" || input.gkFinish == null ? NaN : Number(input.gkFinish),
     ns: input.ns === "" || input.ns == null ? null : Number(input.ns),
     betaB: input.betaB === "" || input.betaB == null ? null : Number(input.betaB),
     crackCase: input.crackCase === "water" ? "water" : "building",
@@ -521,10 +547,16 @@ export function designSlab(input) {
   const checks = [];
   const notes = [];
   const steps = [];
-  const required = ["h", "cover", "lx", "bar", "hagg", "fcu", "fy", "fyv", "n"];
+  const required = ["h", "cover", "lx", "bar", "hagg", "fcu", "fy", "fyv"];
   for (const key of required) {
     if (!(data[key] > 0)) return { ok: false, code: "input", checks, notes, steps, input: data, field: key };
   }
+  if (!(data.qk >= 0) || !(data.gkFinish >= 0)) {
+    return { ok: false, code: "input", checks, notes, steps, input: data, field: "load" };
+  }
+  const loads = ultimateSlabLoad({ h: data.h, qk: data.qk, gkFinish: data.gkFinish });
+  data.n = loads.n;
+  data.loads = loads;
   if (data.kind !== "one") {
     if (!(data.ly > 0)) return { ok: false, code: "input", checks, notes, steps, input: data, field: "ly" };
     if (data.ly < data.lx) {
@@ -561,6 +593,16 @@ export function designSlab(input) {
   let spanForDeflection = data.lx;
   let action = null;
   const serviceScale = data.ns != null && data.n > 0 ? data.ns / data.n : null;
+  if (data.kind === "one" && ["end-simple", "end-continuous", "interior"].includes(data.place)) {
+    const within = data.qk <= 5 + 1e-9 && data.loads.gk > 0 && data.qk / data.loads.gk <= 1.25 + 1e-9;
+    notes.push({
+      id: "table-64",
+      clause: "6.1.3.2(c)",
+      text: within
+        ? `Qk/Gk = ${fmt(data.qk / data.loads.gk, 2)} and Qk = ${fmt(data.qk, 2)} kN/m² are within the Table 6.4 limits (Qk/Gk ≤ 1.25 and Qk ≤ 5 kN/m²). The bay must still exceed 30 m².`
+        : `Table 6.4 also requires Qk/Gk ≤ 1.25, Qk ≤ 5 kN/m² and a bay over 30 m². Here Qk/Gk = ${fmt(data.loads.gk > 0 ? data.qk / data.loads.gk : NaN, 2)} and Qk = ${fmt(data.qk, 2)} kN/m². The coefficients are still used.`,
+    });
+  }
 
   if (data.kind === "one") {
     const actions = oneWayActions(data.place, data.n, data.lx / 1000);

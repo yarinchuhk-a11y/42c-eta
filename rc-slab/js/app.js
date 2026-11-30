@@ -16,7 +16,8 @@ function readForm() {
     fcu: value("fcu"),
     fy: value("fy"),
     fyv: value("fyv"),
-    n: value("n"),
+    qk: value("qk"),
+    gkFinish: value("gkFinish"),
     ns: value("ns"),
     betaB: value("betaB"),
     kind: value("kind"),
@@ -47,9 +48,9 @@ function showFields() {
 function render() {
   showFields();
   const raw = readForm();
-  for (const key of ["h", "cover", "lx", "bar", "hagg", "fcu", "fy", "fyv", "n"]) {
+  for (const key of ["h", "cover", "lx", "bar", "hagg", "fcu", "fy", "fyv", "qk", "gkFinish"]) {
     if (raw[key] === "" || Number.isNaN(Number(raw[key]))) {
-      output.innerHTML = `<div class="alert">Enter the thickness, cover, shorter span, bar, aggregate, materials and ultimate load. Service load, βb and the concentrated load may be left blank.</div>`;
+      output.innerHTML = `<div class="alert">Enter the thickness, cover, span, bar, aggregate, materials, live load and finishing load. Service load, βb and the concentrated load may be left blank.</div>`;
       return;
     }
   }
