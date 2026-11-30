@@ -569,6 +569,17 @@ function linksFit(b, cover, linkDia, legs, d, tension, compression) {
   return true;
 }
 
+/**
+ * Clause 6.3.6: torsion reinforcement is additional to the shear reinforcement.
+ * For one closed-link cage the two outer legs provide the torsion Asv/sv plus
+ * their share of the shear Asv/s, (Asv/s)_shear × (2 / number of legs).
+ * With two legs that share is the whole shear demand, so the two legs provide the sum.
+ */
+export function combinedOuterDemand(shearAsvPerS, torsionAsvPerS, legs) {
+  if (!(torsionAsvPerS > 0) || !(legs >= 2)) return 0;
+  return torsionAsvPerS + shearAsvPerS * (2 / legs);
+}
+
 function practicalSpacings(limit) {
   const values = [];
   const start = limit + 1e-6 >= 75 ? 75 : 50;
@@ -608,13 +619,15 @@ export function selectLinks({
     for (const legs of [2, 3, 4, 5, 6, 8]) {
       if (!linksFit(b, cover, diameter, legs, d, tension, compression)) continue;
       const providedArea = legs * barArea(diameter);
-      const sFromArea = providedArea / asvPerS;
-      let cap = Math.min(spacingLimit, sFromArea);
+      const sFromShear = providedArea / asvPerS;
+      let cap = Math.min(spacingLimit, sFromShear);
       let notes = limitNotes;
+      let outerDemand = 0;
       if (torsionAsvPerS > 0) {
-        const sFromTorsion = (2 * barArea(diameter)) / torsionAsvPerS;
-        cap = Math.min(cap, torsionSpacingLimit, sFromTorsion);
-        notes = limitNotes.concat("6.3.7");
+        outerDemand = combinedOuterDemand(asvPerS, torsionAsvPerS, legs);
+        const sFromOuter = (2 * barArea(diameter)) / outerDemand;
+        cap = Math.min(cap, torsionSpacingLimit, sFromOuter);
+        notes = limitNotes.concat("6.3.6 / 6.3.7");
       }
       const choices = practicalSpacings(cap);
       if (choices.length === 0) continue;
@@ -629,6 +642,7 @@ export function selectLinks({
         area: providedArea,
         asvPerS: providedArea / spacing,
         outerAsvPerS: (2 * barArea(diameter)) / spacing,
+        outerDemand,
         minDia,
       };
       const rank = [
@@ -743,19 +757,27 @@ function assessServiceability(data, geom, flex, shear, links, tension, compressi
           detail: `vt does not exceed vt,min. No torsion reinforcement is required. x1 = ${fmt(torsion.x1, 1)} mm, y1 = ${fmt(torsion.y1, 1)} mm.`,
         });
       } else {
+        const legs = links && links.feasible ? links.legs : 2;
+        const shearAsv = shear && Number.isFinite(shear.asvPerS) ? shear.asvPerS : 0;
+        const outerRequired = combinedOuterDemand(shearAsv, torsion.asvPerS, legs);
         const provided = links && links.feasible ? links.outerAsvPerS : 0;
-        const linksPass = links && links.feasible && provided + 1e-9 >= torsion.asvPerS && links.spacing <= torsion.spacingLimit + 1e-6;
-        const asLong = linksPass ? torsionLongitudinalArea(provided, torsion.x1, torsion.y1, data.fy, data.fyv) : torsionLongitudinalArea(torsion.asvPerS, torsion.x1, torsion.y1, data.fy, data.fyv);
+        const allLegsOk = links && links.feasible && links.asvPerS + 1e-9 >= shearAsv;
+        const linksPass = allLegsOk
+          && provided + 1e-9 >= outerRequired
+          && links.spacing <= torsion.spacingLimit + 1e-6;
+        const asvForLongitudinal = linksPass ? provided : outerRequired;
+        const asLong = torsionLongitudinalArea(asvForLongitudinal, torsion.x1, torsion.y1, data.fy, data.fyv);
         const bars = suggestTorsionBars(asLong, torsion.x1, torsion.y1);
         torsionResult.bars = bars;
         torsionResult.asLong = asLong;
+        torsionResult.outerRequired = outerRequired;
         checks.push({
           id: "torsion-links",
           pass: linksPass,
-          clause: "6.67 / 6.3.7 / Table 6.18",
+          clause: "6.3.6 / 6.67 / 6.3.7",
           detail: linksPass
-            ? `${links.text}. Two outer legs give Asv/sv = ${fmt(provided, 3)} mm²/mm; equation 6.67 requires ${fmt(torsion.asvPerS, 3)} mm²/mm. Spacing limit ${fmt(torsion.spacingLimit, 0)} mm. These links are in addition to the shear links and are provided by the same cage.`
-            : `Equation 6.67 requires Asv/sv = ${fmt(torsion.asvPerS, 3)} mm²/mm from the two outer legs, at not more than ${fmt(torsion.spacingLimit, 0)} mm. The shear-link selection cannot provide that.`,
+            ? `${links.text}. Two outer legs give Asv/sv = ${fmt(provided, 3)} mm²/mm. Clause 6.3.6 adds the shear share of those legs, ${fmt(shearAsv * 2 / legs, 3)} mm²/mm, to the equation 6.67 torsion demand ${fmt(torsion.asvPerS, 3)} mm²/mm, so the outer legs must provide ${fmt(outerRequired, 3)} mm²/mm. Spacing limit ${fmt(torsion.spacingLimit, 0)} mm.`
+            : `The two outer legs must provide ${fmt(outerRequired, 3)} mm²/mm: equation 6.67 requires ${fmt(torsion.asvPerS, 3)} mm²/mm in addition to their share of the shear Asv/s. Spacing must not exceed ${fmt(torsion.spacingLimit, 0)} mm. The selected links do not do both.`,
         });
         checks.push({
           id: "torsion-longitudinal",
@@ -1307,11 +1329,20 @@ export function designBeam(input) {
       detail: "The required links cannot be provided in T10–T25 within the spacing and leg-spacing limits.",
     });
   } else if (shear && shear.v <= shear.vmax + 1e-6) {
+    const torsionNeed = torsionLinkOptions(data, links.diameter);
+    const outerRequired = torsionNeed.active
+      ? combinedOuterDemand(shear.asvPerS, torsionNeed.torsionAsvPerS, links.legs)
+      : 0;
+    const shearOk = links.asvPerS + 1e-9 >= shear.asvPerS;
+    const outerOk = !torsionNeed.active
+      || (links.outerAsvPerS + 1e-9 >= outerRequired && links.spacing <= torsionNeed.torsionSpacingLimit + 1e-6);
     passing = pushCheck(checks, {
       id: "links",
-      pass: links.asvPerS + 1e-9 >= shear.asvPerS,
-      clause: "Table 6.2 / 9.4",
-      detail: `${links.text}, Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm; required ${fmt(shear.asvPerS, 3)} mm²/mm. Longitudinal spacing limit ${fmt(links.spacingLimit, 0)} mm.`,
+      pass: shearOk && outerOk,
+      clause: torsionNeed.active ? "Table 6.2 / 6.3.6" : "Table 6.2 / 9.4",
+      detail: torsionNeed.active
+        ? `${links.text}. All legs Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm, shear requires ${fmt(shear.asvPerS, 3)} mm²/mm. Two outer legs Asv/sv = ${fmt(links.outerAsvPerS, 3)} mm²/mm; clause 6.3.6 requires ${fmt(outerRequired, 3)} mm²/mm on those legs.`
+        : `${links.text}, Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm; required ${fmt(shear.asvPerS, 3)} mm²/mm. Longitudinal spacing limit ${fmt(links.spacingLimit, 0)} mm.`,
     }) && passing;
   } else if (links) {
     notes.push({

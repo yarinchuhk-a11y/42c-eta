@@ -96,8 +96,11 @@ function renderBars(result) {
   }
   if (result.links && result.links.feasible) {
     const over = result.shear && result.shear.v > result.shear.vmax + 1e-6;
-    const note = over ? " · v is above the limit; links cannot correct it" : "";
-    cards.push(card("Links", result.links.text, `Asv/s = ${fmt(result.links.asvPerS, 3)} · required ${fmt(result.shear.asvPerS, 3)} mm²/mm${note}`));
+    const torsion = result.torsion && result.torsion.active && result.links.legs >= 2
+      ? ` · outer legs need ${fmt(result.torsion.asvPerS + result.shear.asvPerS * (2 / result.links.legs), 3)}`
+      : "";
+    const note = over ? " · v is above the limit; links cannot correct it" : torsion;
+    cards.push(card("Links", result.links.text, `Asv/s = ${fmt(result.links.asvPerS, 3)} · shear ${fmt(result.shear.asvPerS, 3)} mm²/mm${note}`));
   } else {
     cards.push(card("Links", "Cannot provide links", result.shear ? `required ${fmt(result.shear.asvPerS, 3)} mm²/mm` : ""));
   }

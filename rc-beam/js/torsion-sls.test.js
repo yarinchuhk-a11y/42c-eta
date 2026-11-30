@@ -61,29 +61,39 @@ test("equation 6.65 and Table 6.17 for a 300 × 600 beam with T = 30 kNm", () =>
   assert.equal(demand.spacingLimit, 200);
 });
 
-test("T = 30 kNm adds torsion links and longitudinal bars and keeps the shear demand", () => {
+test("T = 30 kNm adds the shear and torsion link demands on the same cage, clause 6.3.6", () => {
   const plain = designBeam(OFFICE);
-  assert.equal(plain.links.spacing, 400);
+  assert.equal(plain.links.text, "2-leg T10 @ 400 mm");
   assert.equal(plain.torsion, null);
   const result = designBeam({ ...OFFICE, T: 30 });
+  const shear = result.shear.asvPerS;
+  const torsion = result.torsion.asvPerS;
+  // Shear is about 0.286 mm²/mm. Equation 6.67 torsion is about 0.707 mm²/mm.
+  // Clause 6.3.6: torsion steel is additional. For a 2-leg cage the two legs
+  // are the outer legs, so they must provide the sum, about 0.993 mm²/mm.
+  // 2-leg T10 @ 200 mm gives 2 × 78.54 / 200 = 0.785, which beats each demand
+  // on its own and fails this test.
+  const twoLegAt200 = (2 * barArea(10)) / 200;
+  const outerRequired = torsion + shear * (2 / 2);
+  assert.ok(twoLegAt200 < outerRequired, "2-leg T10 @ 200 mm is short of the sum");
   assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
-  assert.equal(result.links.diameter, 10);
-  assert.equal(result.links.legs, 2);
-  assert.equal(result.links.spacing, 200);
-  // Two T10 legs at 200 mm: 2 × 78.54 / 200 = 0.78540, above 0.70719.
-  close(result.links.outerAsvPerS, (2 * barArea(10)) / 200, 1e-9, "outer Asv/sv");
-  assert.ok(result.links.outerAsvPerS > result.torsion.asvPerS);
-  // Equation 6.68 with the links provided: 0.785398 × (230 + 530) = 596.90 mm².
+  assert.equal(result.links.text, "2-leg T10 @ 150 mm");
+  close(result.links.outerAsvPerS, (2 * barArea(10)) / 150, 1e-9, "outer Asv/sv");
+  assert.ok(result.links.outerAsvPerS + 1e-9 >= outerRequired);
+  assert.ok(result.links.asvPerS + 1e-9 >= shear);
+  // Equation 6.68 uses the provided two-outer Asv/sv: 1.0472 × (230 + 530).
   const asLong = torsionLongitudinalArea(result.links.outerAsvPerS, 230, 530, 500, 500);
   close(result.torsion.asLong, asLong, 1e-6, "As,t");
-  close(asLong, ((2 * barArea(10)) / 200) * 760, 1e-6, "As,t arithmetic");
+  close(asLong, ((2 * barArea(10)) / 150) * 760, 1e-6, "As,t arithmetic");
   const bars = suggestTorsionBars(asLong, 230, 530);
   assert.equal(bars.count, 6);
-  assert.equal(bars.diameter, 12);
-  close(result.shear.asvPerS, plain.shear.asvPerS, 1e-9, "shear Asv/s unchanged");
-  const stress = result.checks.find((item) => item.id === "torsion-stress");
-  assert.equal(stress.pass, true);
-  assert.equal(stress.clause, "6.3.4 / Table 6.17");
+  assert.equal(bars.diameter, 16);
+  close(shear, plain.shear.asvPerS, 1e-9, "shear Asv/s unchanged");
+  const linksCheck = result.checks.find((item) => item.id === "links");
+  assert.equal(linksCheck.pass, true);
+  assert.equal(linksCheck.clause, "Table 6.2 / 6.3.6");
+  const torsionLinks = result.checks.find((item) => item.id === "torsion-links");
+  assert.equal(torsionLinks.pass, true);
 });
 
 test("vt below vt,min does not change the shear links, clause 6.3.5", () => {
