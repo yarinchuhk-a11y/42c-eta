@@ -1,0 +1,9 @@
+{
+  "name": "cop2013-beam",
+  "private": true,
+  "type": "module",
+  "description": "Rectangular RC beam reinforcement to the Hong Kong Code of Practice for Structural Use of Concrete 2013 (2020 Edition), amended to April 2024.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
