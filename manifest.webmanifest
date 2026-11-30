@@ -1,0 +1,10 @@
+{
+  "name": "42C 到站",
+  "short_name": "42C 到站",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "lang": "zh-HK"
+}
