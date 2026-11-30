@@ -40,4 +40,4 @@ node --test
 
 `js/slab2013.test.js` records the Table 6.5 equations, Table 6.4, Table 6.6, a worked one-way slab, clause 9.4.1, and the punching perimeters.
 
-A mobile-width screenshot is in `docs/screenshots/slab.png`.
+Mobile-width screenshots are in `docs/screenshots/`: `slab.png` (the form and results) and `slab-steps.png` (the calculation steps).

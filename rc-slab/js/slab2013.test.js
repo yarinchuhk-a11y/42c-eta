@@ -118,6 +118,69 @@ test("a projecting cantilever longer than 1200 mm is outside clause 9.4.1", () =
   assert.equal(result.ok, false);
 });
 
+test("calculation steps include flexure, shear, crack width and span/depth", () => {
+  const result = designSlab({
+    kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+  });
+  const symbols = result.steps.map((step) => `${step.group}:${step.symbol}`);
+  for (const expected of [
+    "Actions:Msag", "Actions:V", "Geometry:d",
+    "Flexure, sagging lx:K", "Flexure, sagging lx:z", "Flexure, sagging lx:As,req",
+    "Reinforcement:As,min", "Reinforcement:Sagging lx", "Reinforcement:Secondary",
+    "Shear:v", "Shear:vc", "Shear:vmax",
+    "Crack width:fs", "Crack width:w",
+    "Deflection:l/d", "Deflection:allow",
+  ]) {
+    assert.ok(symbols.includes(expected), expected);
+  }
+  const moment = result.steps.find((step) => step.symbol === "Msag");
+  close(moment.value, 25.3125, 1e-9, "step moment");
+  const steel = result.steps.find((step) => step.group === "Flexure, sagging lx" && step.symbol === "As,req");
+  close(steel.value, result.bottom.flex.As, 1e-9, "step As");
+});
+
+test("continuous, cantilever and two-way steps follow the actions that were calculated", () => {
+  const end = designSlab({
+    kind: "one", place: "end-simple", h: 200, cover: 25, lx: 4500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+  });
+  assert.ok(end.steps.some((step) => step.symbol === "Msag" && step.clause === "Table 6.4"));
+  assert.ok(end.steps.some((step) => step.symbol === "Mhog"));
+  assert.ok(end.steps.some((step) => step.group === "Flexure, hogging lx" && step.symbol === "As,req"));
+
+  const cantilever = designSlab({
+    kind: "one", place: "cantilever", h: 175, cover: 25, lx: 1000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 8,
+  });
+  assert.ok(cantilever.steps.some((step) => step.symbol === "Mhog"));
+  assert.equal(cantilever.steps.some((step) => step.symbol === "Msag"), false);
+  assert.ok(cantilever.steps.some((step) => step.group === "Flexure, hogging lx"));
+
+  const two = designSlab({
+    kind: "two-restrained", panel: "adjacent", h: 200, cover: 25, lx: 5000, ly: 6000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 12,
+  });
+  for (const symbol of ["msx+", "msx−", "msy+", "msy−", "V"]) {
+    assert.ok(two.steps.some((step) => step.symbol === symbol), symbol);
+  }
+  assert.ok(two.steps.some((step) => step.symbol === "As,corner" && step.clause === "6.1.3.3(e)"));
+  const interior = designSlab({
+    kind: "two-restrained", panel: "interior", h: 200, cover: 25, lx: 5000, ly: 6000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 12,
+  });
+  assert.equal(interior.steps.some((step) => step.symbol === "As,corner"), false);
+  assert.ok(two.steps.some((step) => step.group.startsWith("Flexure, sagging ly")));
+
+  const punched = designSlab({
+    kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, n: 10,
+    punchV: 250, punchA: 300, punchB: 300,
+  });
+  assert.ok(punched.steps.some((step) => step.group === "Punching" && step.symbol === "v,face"));
+  assert.equal(end.steps.some((step) => step.group === "Punching"), false);
+});
+
 test("punching perimeters follow equations 6.42 and 6.43", () => {
   // 300 mm square patch, V = 250 kN, d = 169 mm.
   // u0 = 2(300+300) = 1200. Face stress = 250×10³ / (1200×169).

@@ -275,7 +275,7 @@ function shearCheck({ V, d, h, As, fcu, fyv }) {
       asv = (1000 * spacing * (v - concrete.vc)) / (0.87 * Math.min(fyv, 500));
     }
   }
-  return { v, vc: concrete.vc, vr, vmax, region, asv, spacing, pass };
+  return { v, vc: concrete.vc, vr, vmax, region, asv, spacing, pass, concrete, d, V };
 }
 
 /**
@@ -369,6 +369,132 @@ function fmt(value, digits) {
   return Number.isFinite(value) ? value.toFixed(digits) : "—";
 }
 
+function addStep(steps, group, symbol, value, digits, unit, clause, detail) {
+  steps.push({ group, symbol, value, digits, unit, clause, detail });
+}
+
+function flexureSteps(steps, group, section) {
+  const flex = section && section.flex;
+  if (!flex || flex.As == null) return;
+  const d = section.d;
+  addStep(steps, group, "K", flex.K, 4, "", "Eq. 6.7", `${fmt(section.M, 3)} × 10⁶ / (${fmt(section.fcu, 1)} × 1000 × ${fmt(d, 1)}²)`);
+  const exceeds = flex.redistribution && flex.redistribution.exceeds;
+  addStep(steps, group, "K′", flex.kPrime, 4, "", exceeds ? "Eq. 6.9" : "Eq. 6.8", exceeds ? `βb = ${fmt(flex.redistribution.betaB, 3)}` : "Redistribution not exceeding 10%");
+  addStep(steps, group, "z", flex.z, 1, "mm", flex.mode === "double" ? "Eq. 6.13" : "Eq. 6.10", `not greater than 0.95d = ${fmt(0.95 * d, 1)} mm${flex.zCapped ? " (capped)" : ""}`);
+  addStep(steps, group, "x", flex.x, 1, "mm", flex.mode === "double" ? "Eq. 6.14" : "Eq. 6.11", `(d − z) / ${fmt(flex.sDivisor, 2)}; limit ${fmt(flex.xLimit, 1)} mm`);
+  addStep(steps, group, "As,req", flex.As, 0, "mm²/m", "Eq. 6.12", `M / (0.87 fy z); 0.87 fy = ${fmt(flex.fyd, 1)} N/mm²`);
+}
+
+function shearFactorText(concrete) {
+  const parts = [
+    `100As/(bv d) = ${fmt(concrete.ratio, 3)}, using ${fmt(concrete.ratioUsed, 3)}`,
+    `(400/d)^(1/4) = ${fmt(concrete.sizeRaw, 3)}, using ${fmt(concrete.size, 3)}`,
+    "γm = 1.25",
+  ];
+  if (concrete.fcuFactor !== 1) parts.push(`(fcu/25)^(1/3) = ${fmt(concrete.fcuFactor, 3)}, using fcu = ${fmt(concrete.fcuUsed, 0)}`);
+  else parts.push("fcu ≤ 25; Table 6.3 note 3 does not reduce the tabulated vc");
+  parts.push("no minimum links, so the size factor is not raised to 1");
+  return parts.join("; ");
+}
+
+function recordSteps(steps, ctx) {
+  const { data, action } = ctx;
+  const spanM = data.lx / 1000;
+  if (action && action.kind === "one") {
+    addStep(steps, "Actions", "n", data.n, 2, "kN/m²", action.clause, action.label);
+    addStep(steps, "Actions", "lx", spanM, 3, "m", action.clause, "Span of the one-way strip");
+    if (action.sag > 0) {
+      const factor = action.place === "simple" ? "1/8" : fmt(action.sag / (data.n * spanM * spanM), 3);
+      addStep(steps, "Actions", "Msag", action.sag, 2, "kNm/m", action.clause, `${factor} × n × lx²`);
+    }
+    if (action.hog > 0) {
+      const factor = fmt(action.hog / (data.n * spanM * spanM), 3);
+      addStep(steps, "Actions", "Mhog", action.hog, 2, "kNm/m", action.clause, `${factor} × n × lx²`);
+    }
+    addStep(steps, "Actions", "V", action.shear, 2, "kN/m", action.clause, `${fmt(action.shear / (data.n * spanM), 2)} × n × lx`);
+  } else if (action && action.kind === "two-simple") {
+    addStep(steps, "Actions", "ly/lx", ctx.ratio, 3, "", "Table 6.5", `lx = ${fmt(spanM, 3)} m, ly = ${fmt(data.ly / 1000, 3)} m`);
+    addStep(steps, "Actions", "αsx", action.coeff.short, 3, "", "Eq. 6.26", "(ly/lx)⁴ / {8 [1 + (ly/lx)⁴]}");
+    addStep(steps, "Actions", "αsy", action.coeff.long, 3, "", "Eq. 6.27", "(ly/lx)² / {8 [1 + (ly/lx)⁴]}");
+    addStep(steps, "Actions", "msx", ctx.sag, 2, "kNm/m", "Eq. 6.24", `αsx × n × lx² = ${fmt(action.coeff.short, 3)} × ${fmt(data.n, 2)} × ${fmt(spanM, 3)}²`);
+    addStep(steps, "Actions", "msy", ctx.sagLong, 2, "kNm/m", "Eq. 6.25", `αsy × n × lx² = ${fmt(action.coeff.long, 3)} × ${fmt(data.n, 2)} × ${fmt(spanM, 3)}²`);
+    addStep(steps, "Actions", "V", ctx.shearForce, 2, "kN/m", "Table 6.7", `β × n × lx, β = ${fmt(action.shearBeta, 3)}`);
+  } else if (action && action.kind === "two-restrained") {
+    addStep(steps, "Actions", "ly/lx", ctx.ratio, 3, "", "Table 6.6", action.coeff.label);
+    if (ctx.sag > 0) addStep(steps, "Actions", "msx+", ctx.sag, 2, "kNm/m", "Eq. 6.28", `βsx = ${fmt(action.coeff.shortPos, 3)} at mid-span`);
+    if (ctx.hog > 0) addStep(steps, "Actions", "msx−", ctx.hog, 2, "kNm/m", "Eq. 6.28", `βsx = ${fmt(action.coeff.shortNeg, 3)} at the continuous edge`);
+    if (ctx.sagLong > 0) addStep(steps, "Actions", "msy+", ctx.sagLong, 2, "kNm/m", "Eq. 6.29", `βsy = ${fmt(action.coeff.longPos, 3)} at mid-span`);
+    if (ctx.hogLong > 0) addStep(steps, "Actions", "msy−", ctx.hogLong, 2, "kNm/m", "Eq. 6.29", `βsy = ${fmt(action.coeff.longNeg, 3)} at the continuous edge`);
+    addStep(steps, "Actions", "V", ctx.shearForce, 2, "kN/m", "Table 6.7", `largest β × n × lx, β = ${fmt(action.shearBeta, 3)}`);
+  }
+
+  addStep(steps, "Geometry", "d", ctx.dOuter, 1, "mm", "6.1.3.4", `h − c − φ/2 = ${fmt(data.h, 0)} − ${fmt(data.cover, 0)} − ${fmt(data.bar, 0)}/2`);
+  if (ctx.useInner) {
+    addStep(steps, "Geometry", "d,ly", ctx.dInner, 1, "mm", "6.1.3.4", "Long-span bars sit on the short-span bars, so d is measured to the inner layer");
+  }
+
+  flexureSteps(steps, "Flexure, sagging lx", ctx.bottom);
+  flexureSteps(steps, "Flexure, hogging lx", ctx.top);
+  flexureSteps(steps, "Flexure, sagging ly", ctx.bottomLong);
+  flexureSteps(steps, "Flexure, hogging ly", ctx.topLong);
+
+  if (ctx.steel && ctx.steel.applicable) {
+    addStep(steps, "Reinforcement", "As,min", ctx.minAs, 0, "mm²/m", "9.3.1.1(a)", `${data.fy === 250 ? "0.24" : "0.13"}% × αmin × bh per metre. αmin = max(1, 40 fcu^(2/3) / fy) = ${fmt(ctx.steel.alpha, 3)}`);
+  }
+  const provided = [
+    ["Sagging lx", ctx.bottom],
+    ["Hogging lx", ctx.top],
+    ["Sagging ly", ctx.bottomLong],
+    ["Hogging ly", ctx.topLong],
+  ];
+  for (const [name, section] of provided) {
+    if (!section || !section.bars || !section.bars.feasible) continue;
+    addStep(steps, "Reinforcement", name, section.bars.area, 0, "mm²/m", "9.3.1.1(b)", `T${section.bars.diameter} at ${section.bars.spacing} mm. Maximum spacing min(2h, 250) = ${fmt(section.bars.sMax, 0)} mm. Required ${fmt(section.target, 0)} mm²/m.`);
+  }
+  if (ctx.distribution && ctx.distribution.feasible) {
+    addStep(steps, "Reinforcement", "Secondary", ctx.distribution.area, 0, "mm²/m", "9.3.1.1(a)", `At least 20% of the principal steel and not less than As,min: ${fmt(ctx.distribution.required, 0)} mm²/m. T${ctx.distribution.diameter} at ${ctx.distribution.spacing} mm. Maximum spacing ${fmt(ctx.distribution.sMax, 0)} mm.`);
+  }
+  if (ctx.corner) {
+    addStep(steps, "Reinforcement", "As,corner", ctx.corner.full, 0, "mm²/m", "6.1.3.3(e)", `Three-quarters of the maximum mid-span steel, in each of four layers, for ${fmt(ctx.corner.extend, 0)} mm from a corner where both edges are discontinuous. Half of this where only one edge is discontinuous.`);
+  }
+
+  if (ctx.shear) {
+    addStep(steps, "Shear", "v", ctx.shear.v, 3, "N/mm²", "Eq. 6.35", `${fmt(ctx.shearForce, 2)} kN/m / ${fmt(ctx.shear.d, 1)} mm, on a 1 m strip`);
+    if (ctx.shear.concrete) addStep(steps, "Shear", "vc", ctx.shear.vc, 3, "N/mm²", "Table 6.3", shearFactorText(ctx.shear.concrete));
+    addStep(steps, "Shear", "vmax", ctx.shear.vmax, 3, "N/mm²", "6.1.3.5(a)", `min(0.8√fcu, 7) = min(${fmt(0.8 * Math.sqrt(data.fcu), 3)}, 7)`);
+    const shearNote = ctx.shear.region === "none"
+      ? "v does not exceed vc. Table 6.8 requires no shear reinforcement."
+      : ctx.shear.region === "too-thin"
+        ? "v exceeds vc and h < 200 mm. Clause 9.3.2: do not use shear reinforcement."
+        : ctx.shear.region === "v-max"
+          ? "v exceeds 0.8√fcu."
+          : `Table 6.8, ${ctx.shear.region} links. Asv = ${fmt(ctx.shear.asv, 0)} mm² per metre at ${ctx.shear.spacing} mm.`;
+    addStep(steps, "Shear", "Asv", ctx.shear.asv, 0, "mm²/m", "Table 6.8", shearNote);
+  }
+
+  if (ctx.punch && ctx.punch.checked) {
+    addStep(steps, "Punching", "u0", ctx.punch.u0, 0, "mm", "Eq. 6.42", "Perimeter of the loaded rectangle");
+    addStep(steps, "Punching", "v,face", ctx.punch.face, 3, "N/mm²", "Eq. 6.42", `V / (u0 d). Limit min(0.8√fcu, 7) = ${fmt(ctx.punch.vmax, 3)}`);
+    addStep(steps, "Punching", "u", ctx.punch.u, 0, "mm", "6.1.5.7(f)", "Rectangular perimeter 1.5d outside the loaded area: 2(a + b) + 12d");
+    addStep(steps, "Punching", "v", ctx.punch.v, 3, "N/mm²", "Eq. 6.43", `V / (u d). vc = ${fmt(ctx.punch.vc, 3)} N/mm²`);
+  }
+
+  if (ctx.crack) {
+    addStep(steps, "Crack width", "fs", ctx.crack.fs, 1, "N/mm²", ctx.crack.basis === "service load" ? "7.2.3" : "Table 7.4 note 2", ctx.crack.basis === "service load" ? "From the service load on the cracked section" : "(2 fy / 3) × (As,req / As,prov) / βb");
+    addStep(steps, "Crack width", "x", ctx.crack.x, 1, "mm", "7.2.3", "Neutral axis of the cracked section, with Ec taken as half equation 3.1");
+    addStep(steps, "Crack width", "w", ctx.crack.width, 3, "mm", "Eq. 7.1", `${ctx.crack.point}. Limit ${fmt(ctx.crack.limit, 1)} mm. εm from equation 7.2.`);
+  }
+
+  if (ctx.deflection && ctx.deflection.checked && ctx.deflection.allowable != null) {
+    addStep(steps, "Deflection", "l/d", ctx.deflection.actual, 2, "", "7.3.4", `${fmt(data.lx, 0)} / ${fmt(ctx.dOuter, 1)}`);
+    addStep(steps, "Deflection", "basic", ctx.deflection.basic, 0, "", "Table 7.3", "Slab column. End spans use 23.");
+    addStep(steps, "Deflection", "factor", ctx.deflection.factorTension, 3, "", "Table 7.4", `0.55 + (477 − fs) / [120 (0.9 + M/bd²)], M/bd² = ${fmt(ctx.deflection.mOverBd2, 3)}`);
+    addStep(steps, "Deflection", "allow", ctx.deflection.allowable, 2, "", "7.3.4", `basic × tension factor × compression factor${ctx.deflection.longSpanFactor < 1 ? " × 10/span" : ""} = ${fmt(ctx.deflection.basic, 0)} × ${fmt(ctx.deflection.factorTension, 3)} × ${fmt(ctx.deflection.factorCompression, 3)}`);
+  } else if (ctx.deflection && ctx.deflection.code === "cantilever-long") {
+    addStep(steps, "Deflection", "l/d", ctx.deflection.actual, 2, "", "7.3.4.3", "A cantilever longer than 10 m is outside Table 7.3");
+  }
+}
+
 export function designSlab(input) {
   const data = {
     kind: input.kind || "one",
@@ -433,6 +559,7 @@ export function designSlab(input) {
   let basic = 20;
   let momentClause = "";
   let spanForDeflection = data.lx;
+  let action = null;
   const serviceScale = data.ns != null && data.n > 0 ? data.ns / data.n : null;
 
   if (data.kind === "one") {
@@ -442,7 +569,7 @@ export function designSlab(input) {
     shearForce = actions.shear;
     basic = actions.basic;
     momentClause = actions.clause;
-    steps.push({ group: "Actions", symbol: "M", value: Math.max(sag, hog), digits: 2, unit: "kNm/m", clause: actions.clause, detail: actions.label });
+    action = { kind: "one", ...actions, spanM: data.lx / 1000 };
   } else if (data.kind === "two-simple") {
     const coeff = simplySupportedCoefficients(ratio);
     const nlx2 = data.n * (data.lx / 1000) ** 2;
@@ -452,8 +579,7 @@ export function designSlab(input) {
     momentClause = "Eq. 6.24–6.27";
     const shearBeta = shearCoefficient("four-discontinuous", ratio);
     shearForce = shearBeta * data.n * (data.lx / 1000);
-    steps.push({ group: "Actions", symbol: "msx", value: sag, digits: 2, unit: "kNm/m", clause: "Eq. 6.24", detail: `αsx = ${fmt(coeff.short, 3)}` });
-    steps.push({ group: "Actions", symbol: "msy", value: sagLong, digits: 2, unit: "kNm/m", clause: "Eq. 6.25", detail: `αsy = ${fmt(coeff.long, 3)}` });
+    action = { kind: "two-simple", coeff, shearBeta, nlx2, spanM: data.lx / 1000 };
   } else {
     const coeff = restrainedCoefficients(data.panel, ratio);
     const nlx2 = data.n * (data.lx / 1000) ** 2;
@@ -463,7 +589,9 @@ export function designSlab(input) {
     hogLong = coeff.longNeg * nlx2;
     basic = coeff.basic;
     momentClause = "Eq. 6.28–6.29 / Table 6.6";
-    shearForce = shearCoefficient(data.panel, ratio) * data.n * (data.lx / 1000);
+    const shearBeta = shearCoefficient(data.panel, ratio);
+    shearForce = shearBeta * data.n * (data.lx / 1000);
+    action = { kind: "two-restrained", coeff, shearBeta, nlx2, spanM: data.lx / 1000 };
     notes.push({
       id: "two-way-conditions",
       clause: "6.1.3.3(d)(e)",
@@ -529,7 +657,7 @@ export function designSlab(input) {
     bottomLong && bottomLong.bars.feasible ? bottomLong.bars.area : 0,
   );
   let corner = null;
-  if (data.kind === "two-restrained" && maxMidspanAs > 0) {
+  if (data.kind === "two-restrained" && data.panel !== "interior" && maxMidspanAs > 0) {
     const full = 0.75 * maxMidspanAs;
     corner = { full, half: 0.5 * full, extend: data.lx / 5 };
   }
@@ -649,6 +777,13 @@ export function designSlab(input) {
     id: "scope",
     clause: "6.1.3 / 9.3",
     text: "This page designs a solid slab on beams or walls, per metre width. Ribbed slabs, flat slabs, and a curvature deflection calculation are not included.",
+  });
+
+  recordSteps(steps, {
+    data, action, sag, hog, sagLong, hogLong, shearForce, ratio, basic,
+    dOuter, dInner, useInner, steel, minAs,
+    bottom, top, bottomLong, topLong, distribution,
+    shear, crack, deflection, punch, corner,
   });
 
   const ok = checks.every((check) => check.pass !== false);
