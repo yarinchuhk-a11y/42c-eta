@@ -550,6 +550,56 @@
       line-height: 1;
       box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
     }
+    .board {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      margin-top: 8px;
+      height: 46px;
+      border-radius: 14px;
+      border: 0;
+      background: var(--amber);
+      color: #1a1404;
+      font: inherit;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .board.undo {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--line);
+      font-weight: 700;
+    }
+    .board:active { transform: scale(0.98); }
+    .alight-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .alight-clock {
+      font-variant-numeric: tabular-nums;
+      font-weight: 750;
+      letter-spacing: -0.04em;
+      font-size: 40px;
+      line-height: 1.1;
+      margin-top: 4px;
+      color: var(--text);
+    }
+    .alight-clock.none {
+      font-size: 28px;
+      font-weight: 650;
+      letter-spacing: 0;
+      color: var(--muted);
+    }
+    #alightSentence, .alight-note {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
     .detail [hidden] { display: none !important; }
 
     footer {
@@ -591,7 +641,7 @@
     </main>
 
     <footer id="footerNote">
-      實時到站來自九巴。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。版 3。
+      實時到站來自九巴。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 4。
     </footer>
   </div>
 
@@ -615,6 +665,18 @@
         <button type="button" class="map-fit" id="mapFit">全程</button>
       </div>
       <p id="mapCaption" class="map-caption"></p>
+      <p id="boardHint" class="map-caption"></p>
+      <button type="button" class="board" id="boardBtn" aria-pressed="false">已上車</button>
+      <section id="alightPanel" class="verdict muted" hidden>
+        <div class="alight-top">
+          <div id="alightHeadline" class="verdict-h">預計落車時間</div>
+          <span id="alightBadge" class="badge live">實時</span>
+        </div>
+        <div id="alightClock" class="alight-clock">—</div>
+        <p id="alightRemain" class="dest"></p>
+        <p id="alightSentence"></p>
+        <p id="alightNote" class="alight-note" hidden></p>
+      </section>
       <section class="verdict muted" id="verdict">
         <div id="verdictHeadline" class="verdict-h">等緊定位</div>
         <div class="verdict-grid">
@@ -633,16 +695,19 @@
 
   <script src="eta-core.js"></script>
   <script src="walk.js"></script>
+  <script src="onboard.js"></script>
   <script src="vendor/leaflet/leaflet.js"></script>
   <script>
   (function () {
     const Core = window.ETA42CCore;
     const Walk = window.ETA42CWalk;
+    const Onboard = window.ETA42COnboard;
     const TZ = Core.TZ;
     const REFRESH_MS = 60 * 1000;
     const PAST_GRACE_MS = Core.PAST_GRACE_MS;
     const MODE_KEY = "eta42c-mode";
     const JOURNEY_KEY = "eta42c-journey-v1";
+    const LEG_KEY = "eta42c-leg-v1";
     const MODES = {
       home: {
         id: "home",
@@ -661,7 +726,7 @@
         journeyUrl: "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx?action=getjtbyfromtostop&route=42C&bound=2&serviceType=1&seq1=1&seq2=11",
         journeyFallbackSec: 948,
         emptyText: "呢個時間未有往青衣（長亨邨）嘅 42C 到站時間。可能已經過咗尾班，或者到站同時間表都未有。",
-        footer: "放工：鑽石山站（龍翔道）往青衣（長亨邨）。建議離開公司時間 = 到站減 13 分鐘（萬禧廣場 19 樓：升降機、步行及站頭預留）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。版 3。"
+        footer: "放工：鑽石山站（龍翔道）往青衣（長亨邨）。建議離開公司時間 = 到站減 13 分鐘（萬禧廣場 19 樓：升降機、步行及站頭預留）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 4。"
       },
       work: {
         id: "work",
@@ -680,7 +745,7 @@
         journeyUrl: "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx?action=getjtbyfromtostop&route=42C&bound=1&serviceType=1&seq1=1&seq2=9",
         journeyFallbackSec: 1071,
         emptyText: "呢個時間未有往藍田嘅 42C 到站時間。可能已經過咗尾班，或者到站同時間表都未有。",
-        footer: "返工：青衣轉車站（長安總站）往藍田站（經新蒲崗）。建議離開屋企時間 = 到站減 5 分鐘（青泰苑行去車站約 350 米，再加少少站頭時間）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。版 3。"
+        footer: "返工：青衣轉車站（長安總站）往藍田站（經新蒲崗）。建議離開屋企時間 = 到站減 5 分鐘（青泰苑行去車站約 350 米，再加少少站頭時間）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 4。"
       }
     };
 
@@ -705,12 +770,15 @@
     let fetching = false;
     let pendingManual = false;
     let journey = { home: null, work: null, source: "none" };
+    let leg = { home: null, work: null, source: "none" };
     let renderedCards = [];
     let detailOpen = false;
     let detail = null;
     let geoWatch = null;
     let geoError = null;
     let userFix = null;
+    let prevFix = null;
+    let alightGen = 0;
     let walkRoute = null;
     let walkError = null;
     let walkLoading = false;
@@ -926,6 +994,62 @@
       if (lastPayload) render();
     }
 
+    function readLegCache() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(LEG_KEY) || "null");
+        if (!raw) return null;
+        const homeSec = Number(raw.home);
+        const workSec = Number(raw.work);
+        if (!Number.isFinite(homeSec) || !Number.isFinite(workSec)) return null;
+        return { home: homeSec, work: workSec, source: "cache" };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function legSeconds() {
+      if (!Onboard) return null;
+      const value = leg[mode];
+      if (Number.isFinite(value) && value > 0) return value;
+      const fallback = Onboard.ROUTES[mode] && Onboard.ROUTES[mode].journeyFallbackSec;
+      return Number.isFinite(fallback) ? fallback : null;
+    }
+
+    async function loadLeg() {
+      if (!Onboard) return;
+      const cached = readLegCache();
+      if (cached) leg = cached;
+      else {
+        leg = {
+          home: Onboard.ROUTES.home.journeyFallbackSec,
+          work: Onboard.ROUTES.work.journeyFallbackSec,
+          source: "fallback"
+        };
+      }
+      try {
+        const urls = [Onboard.ROUTES.home.journeyUrl, Onboard.ROUTES.work.journeyUrl];
+        const responses = await Promise.all(urls.map(function (url) {
+          return fetch(url + "&t=" + Date.now(), { cache: "no-store", headers: { Accept: "application/json" } });
+        }));
+        if (!responses[0].ok || !responses[1].ok) throw new Error("leg");
+        const bodies = await Promise.all(responses.map(function (res) { return res.json(); }));
+        const homeSec = acceptJourneySeconds(bodies[0]);
+        const workSec = acceptJourneySeconds(bodies[1]);
+        if (homeSec == null || workSec == null) throw new Error("leg-shape");
+        leg = { home: homeSec, work: workSec, source: "live" };
+        try { localStorage.setItem(LEG_KEY, JSON.stringify(leg)); } catch (e) {}
+      } catch (e) {
+        if (!leg.home) {
+          leg = {
+            home: Onboard.ROUTES.home.journeyFallbackSec,
+            work: Onboard.ROUTES.work.journeyFallbackSec,
+            source: "fallback"
+          };
+        }
+      }
+      if (detailOpen) paintDetail(new Date());
+    }
+
     function selectBoard(payload, now) {
       const rows = payload && Array.isArray(payload.data) ? payload.data : [];
       const m = currentMode();
@@ -1102,6 +1226,7 @@
         stampUpdated();
         render();
         startProgress();
+        if (detailOpen && detail && detail.boarded) loadAlightEta();
       } catch (err) {
         const msg = err && err.message ? err.message : "網絡或伺服器暫時未能連線";
         lastError = "請檢查網絡後再試。原因：" + msg;
@@ -1152,6 +1277,9 @@
         acc: null,
         stop: null,
         line: null,
+        busDim: null,
+        busLine: null,
+        via: null,
         userPanned: false,
         hadUser: false
       };
@@ -1217,8 +1345,73 @@
       mapState = freshMapState();
     }
 
+    function clearBusLayers() {
+      if (mapState.busDim) mapState.busDim.remove();
+      if (mapState.busLine) mapState.busLine.remove();
+      if (mapState.via) mapState.via.remove();
+      mapState.busDim = null;
+      mapState.busLine = null;
+      mapState.via = null;
+    }
+
+    function drawBusRoute() {
+      if (!mapState.map || !detail || !window.L || !Onboard || !detail.boarded) return;
+      const stops = Onboard.ROUTES[mode].stops;
+      const full = stops.map(function (s) { return [s.lat, s.lng]; });
+      const path = Onboard.remainingPath(userFix, stops);
+      if (path.placed && path.atStopIndex > 0) {
+        mapState.busDim = L.polyline(full, {
+          color: "#9aa3b2",
+          weight: 4,
+          opacity: 0.55
+        }).addTo(mapState.map);
+        mapState.busLine = L.polyline(path.coords, {
+          color: "#ff5a62",
+          weight: 5,
+          opacity: 0.95
+        }).addTo(mapState.map);
+      } else {
+        mapState.busLine = L.polyline(full, {
+          color: "#ff5a62",
+          weight: 5,
+          opacity: 0.95
+        }).addTo(mapState.map);
+      }
+      mapState.via = L.layerGroup().addTo(mapState.map);
+      stops.forEach(function (stop, index) {
+        const isEnd = index === 0 || index === stops.length - 1;
+        if (!isEnd) {
+          mapState.via.addLayer(L.circleMarker([stop.lat, stop.lng], {
+            radius: 4,
+            color: "#ffffff",
+            weight: 1,
+            fillColor: "#ffd0d3",
+            fillOpacity: 0.95
+          }));
+          return;
+        }
+        const label = index === 0 ? "上" : "落";
+        mapState.via.addLayer(L.marker([stop.lat, stop.lng], {
+          icon: L.divIcon({
+            className: "stop-icon",
+            html: label,
+            iconSize: [30, 30],
+            iconAnchor: [15, 15]
+          }),
+          keyboard: false,
+          title: stop.name,
+          zIndexOffset: index === 0 ? 650 : 700
+        }));
+      });
+    }
+
     function drawStopMarker() {
+      if (mapState.stop) {
+        mapState.stop.remove();
+        mapState.stop = null;
+      }
       if (!mapState.map || !detail || !window.L) return;
+      if (detail.boarded) return;
       const icon = L.divIcon({
         className: "stop-icon",
         html: "站",
@@ -1275,6 +1468,11 @@
         mapState.line.remove();
         mapState.line = null;
       }
+      clearBusLayers();
+      if (detail && detail.boarded && Onboard) {
+        drawBusRoute();
+        return;
+      }
       if (walkRoute && walkRoute.coords && walkRoute.coords.length > 1) {
         mapState.line = L.polyline(walkRoute.coords, {
           color: "#f0b429",
@@ -1294,6 +1492,15 @@
     function fitMap(force) {
       if (!mapState.map || !detail || !window.L) return;
       if (mapState.userPanned && !force) return;
+      if (detail.boarded && Onboard) {
+        const coords = Onboard.remainingPath(userFix, Onboard.ROUTES[mode].stops).coords;
+        if (coords.length >= 2) {
+          mapState.map.fitBounds(coords, { padding: [28, 28], maxZoom: 15 });
+        } else if (coords.length === 1) {
+          mapState.map.setView(coords[0], 16);
+        }
+        return;
+      }
       if (walkRoute && walkRoute.coords && walkRoute.coords.length > 1) {
         mapState.map.fitBounds(walkRoute.coords, { padding: [32, 32], maxZoom: 17 });
         return;
@@ -1326,6 +1533,7 @@
       if (userFix) drawUserMarker();
       drawRouteLine();
       fitMap(true);
+      if (detail && detail.boarded) detail.didFitBus = true;
       setTimeout(function () {
         if (mapState.map) mapState.map.invalidateSize();
       }, 250);
@@ -1397,7 +1605,7 @@
     }
 
     function maybeRoute(force) {
-      if (!detailOpen || !userFix || !detail) return;
+      if (!detailOpen || !userFix || !detail || detail.boarded) return;
       if (!force && routeFrom) {
         const moved = Walk.haversineMeters(routeFrom, userFix);
         if (moved < 40) return;
@@ -1438,12 +1646,15 @@
       const coords = pos && pos.coords;
       if (!detailOpen || !coords) return;
       if (!Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) return;
-      userFix = {
+      const nextFix = {
         lat: coords.latitude,
         lng: coords.longitude,
         accuracy: Number.isFinite(coords.accuracy) ? coords.accuracy : null,
-        at: Date.now()
+        at: Date.now(),
+        speed: coords.speed != null && Number.isFinite(coords.speed) && coords.speed >= 0 ? coords.speed : null
       };
+      if (userFix && nextFix.at - userFix.at >= 8000) prevFix = userFix;
+      userFix = nextFix;
       geoError = null;
       drawUserMarker();
       maybeRoute(false);
@@ -1467,9 +1678,187 @@
         + "&daddr=" + dest + "&dirflg=w";
     }
 
+    async function loadAlightEta() {
+      if (!detailOpen || !detail || !detail.boarded || !Onboard) return;
+      const route = Onboard.ROUTES[mode];
+      const gen = ++alightGen;
+      try {
+        const res = await fetch(route.etaUrl + "?t=" + Date.now(), {
+          cache: "no-store",
+          headers: { Accept: "application/json" }
+        });
+        if (!res.ok) throw new Error("伺服器回應 " + res.status);
+        const payload = await res.json();
+        if (gen !== alightGen || !detail || !detail.boarded) return;
+        if (!payload || !Array.isArray(payload.data)) throw new Error("到站資料格式不正確");
+        const parsed = Core.parseLiveRows(payload.data, {
+          dir: route.dir,
+          now: new Date(),
+          destFallback: route.alightName
+        });
+        detail.alightRows = parsed.map(function (row) { return { etaMs: row.eta.getTime() }; });
+        detail.alightError = null;
+        detail.alightLoaded = true;
+        paintDetail(new Date());
+      } catch (err) {
+        if (gen !== alightGen || !detail) return;
+        detail.alightError = "fail";
+        detail.alightLoaded = true;
+        paintDetail(new Date());
+      }
+    }
+
+    function paintOnboard(now) {
+      const when = now || new Date();
+      const route = Onboard.ROUTES[mode];
+      const item = {
+        source: detail.snapshot.source,
+        eta: new Date(detail.snapshot.etaMs),
+        departure: detail.snapshot.departureMs ? new Date(detail.snapshot.departureMs) : null,
+        journeySec: detail.snapshot.journeySec,
+        dest: detail.snapshot.dest
+      };
+      setText("detailLabel", detail.snapshot.label || "呢班");
+      const clock = document.getElementById("detailClock");
+      clock.textContent = formatClock(item.eta, false);
+      clock.classList.remove("none");
+      setText("detailDest", "上車" + detail.stop.name + " · 往 " + (item.dest || currentMode().destFallback));
+      const badge = document.getElementById("detailBadge");
+      badge.textContent = item.source === "schedule" ? "時間表" : "實時";
+      badge.className = "badge " + (item.source === "schedule" ? "sched" : "live");
+
+      const sched = document.getElementById("detailSched");
+      const notes = [];
+      if (item.source === "schedule" && item.departure) notes.push(scheduleNote(item));
+      if (detail.unmatched) notes.push("清單更新咗，呢班可能已經唔喺度。到站時間保持你撳入去嗰陣見到嘅時間，冇自己估。");
+      sched.hidden = notes.length === 0;
+      sched.textContent = notes.join(" ");
+
+      const resolved = Onboard.resolveAlight({
+        boardEtaMs: detail.snapshot.etaMs,
+        journeySec: legSeconds(),
+        rows: detail.alightRows || [],
+        nowMs: when.getTime(),
+        trackedEtaMs: detail.trackedEtaMs,
+        inProgress: when.getTime() >= detail.snapshot.etaMs
+      });
+      if (resolved.kind === "live") detail.trackedEtaMs = resolved.etaMs;
+      const view = Onboard.describeAlight(resolved, {
+        stopName: route.alightName,
+        journeyLive: leg.source === "live",
+        nowMs: when.getTime()
+      });
+      if (!detail.alightLoaded && resolved.kind === "unknown") {
+        view.headline = "預計落車時間";
+        view.badge = "讀緊";
+        view.badgeClass = "sched";
+        view.sentence = "讀緊九巴喺" + route.alightName + "嘅到站時間…";
+      } else if (detail.alightError && resolved.kind === "live") {
+        view.sentence += "到站更新失敗，暫時顯示上次拿到嘅時間。";
+      } else if (detail.alightError) {
+        view.sentence += "而家讀唔到九巴落車站到站。";
+      }
+
+      const panel = document.getElementById("alightPanel");
+      panel.hidden = false;
+      panel.className = "verdict " + view.tone;
+      setText("alightHeadline", view.headline);
+      const alightBadge = document.getElementById("alightBadge");
+      alightBadge.textContent = view.badge;
+      alightBadge.className = "badge " + view.badgeClass;
+      const alightClock = document.getElementById("alightClock");
+      if (view.showClock && resolved.etaMs != null) {
+        alightClock.textContent = formatClock(new Date(resolved.etaMs), false);
+        alightClock.classList.remove("none");
+      } else {
+        alightClock.textContent = "未有";
+        alightClock.classList.add("none");
+      }
+      setText("alightRemain", view.remainText || "");
+      setText("alightSentence", view.sentence);
+      const note = document.getElementById("alightNote");
+      if (route.alightNote) {
+        note.hidden = false;
+        note.textContent = route.alightNote;
+      } else {
+        note.hidden = true;
+        note.textContent = "";
+      }
+
+      document.getElementById("verdict").hidden = true;
+      document.getElementById("liftNote").hidden = true;
+      const hintEl = document.getElementById("boardHint");
+      hintEl.hidden = true;
+      hintEl.textContent = "";
+      const boardBtnEl = document.getElementById("boardBtn");
+      boardBtnEl.hidden = false;
+      boardBtnEl.textContent = "未上車";
+      boardBtnEl.className = "board undo";
+      boardBtnEl.setAttribute("aria-pressed", "true");
+      geoRetry.hidden = true;
+
+      let caption = "由上車站去" + route.alightName + "。線係九巴官方車站次序，直線連接車站。";
+      if (!window.L) caption = "地圖元件載入唔到。";
+      else if (!userFix) caption = "未有定位。顯示由上車站去" + route.alightName + "嘅九巴官方車站。";
+      else {
+        const path = Onboard.remainingPath(userFix, route.stops);
+        if (path.placed && path.atStopIndex > 0) {
+          caption = "由你而家位置去" + route.alightName + "。線係九巴官方車站次序，直線連接車站。";
+        } else if (!path.placed) {
+          caption = "未能肯定你喺路線上邊一點，所以顯示由上車站去" + route.alightName + "嘅九巴車站次序。直線連接車站，唔會自己畫一條馬路。";
+        }
+      }
+      setText("mapCaption", caption);
+      const mapEl = document.getElementById("map");
+      if (mapEl) mapEl.setAttribute("aria-label", "地圖：42C 去" + route.alightName + "嘅路線");
+
+      const alightStop = route.stops[route.stops.length - 1];
+      appleMap.href = "https://maps.apple.com/?ll=" + alightStop.lat + "," + alightStop.lng
+        + "&q=" + encodeURIComponent(route.alightName);
+      appleMap.textContent = "用 Apple 地圖睇落車站";
+
+      let foot = "預計落車時間只採用九巴落車站實時到站。未開出之前，如果未有實時到站，先用上車站時間加九巴公布行車時間。已經喺車上又未有實時到站，就唔會自己估一個鐘點。";
+      if (userFix && userFix.accuracy != null) foot += "定位誤差約 " + Math.round(userFix.accuracy) + " 米。";
+      foot += "版 4。";
+      setText("detailFoot", foot);
+
+      drawStopMarker();
+      if (userFix) drawUserMarker();
+      drawRouteLine();
+      if (mapState.map && !detail.didFitBus) {
+        detail.didFitBus = true;
+        mapState.userPanned = false;
+        fitMap(true);
+      }
+    }
+
     function paintDetail(now) {
       if (!detailOpen || !detail) return;
       const when = now || new Date();
+      if (Onboard && !detail.boarded && !detail.declined) {
+        const detected = Onboard.detectBoarding({
+          fix: userFix,
+          prev: prevFix,
+          nowMs: when.getTime(),
+          etaMs: detail.snapshot.etaMs,
+          stops: Onboard.ROUTES[mode].stops,
+          maxAgeMs: 25000
+        });
+        detail.detect = detected;
+        if (detected.auto) {
+          detail.boarded = true;
+          detail.boardHow = "auto";
+          detail.didFitBus = false;
+          detail.alightLoaded = false;
+          detail.alightError = null;
+          mapState.userPanned = false;
+          loadAlightEta();
+        }
+      }
+      if (detail.boarded && Onboard) {
+        paintOnboard(when);
+        return;
+      }
       const item = {
         source: detail.snapshot.source,
         eta: new Date(detail.snapshot.etaMs),
@@ -1561,9 +1950,32 @@
       appleMap.href = appleHref();
       appleMap.textContent = userFix ? "用 Apple 地圖行去" : "用 Apple 地圖睇車站";
 
+      document.getElementById("alightPanel").hidden = true;
+      document.getElementById("verdict").hidden = false;
+      document.getElementById("detailClock").classList.remove("none");
+      const boardBtnEl = document.getElementById("boardBtn");
+      boardBtnEl.hidden = !Onboard;
+      boardBtnEl.textContent = "已上車";
+      boardBtnEl.className = "board";
+      boardBtnEl.setAttribute("aria-pressed", "false");
+      const hintEl = document.getElementById("boardHint");
+      const detected = detail.detect;
+      const geoProblem = geoError === "denied" || geoError === "unsupported" || geoError === "insecure";
+      let boardHint = "上到車會自動轉去 42C 路線。未轉到就撳「已上車」。";
+      if (!Onboard) boardHint = "";
+      else if (!userFix || geoProblem || (detected && detected.reason === "noloc")) {
+        boardHint = "未有定位，所以未能自動當你已上車。如果已經喺車上，撳「已上車」。";
+      } else if (detected && detected.state === "uncertain") {
+        boardHint = "定位未夠準，未能肯定你係咪已經上車。如果已經喺車上，撳「已上車」。";
+      }
+      hintEl.hidden = !boardHint;
+      hintEl.textContent = boardHint;
+      const mapEl = document.getElementById("map");
+      if (mapEl) mapEl.setAttribute("aria-label", "地圖：你嘅位置同埋車站");
+
       let foot = "呢頁用你而家嘅定位計行去車站，同張卡「到站減 " + currentMode().leaveAheadMin + " 分鐘」係兩件事。";
       if (userFix && userFix.accuracy != null) foot += "定位誤差約 " + Math.round(userFix.accuracy) + " 米。";
-      foot += "計行路時會將你嘅位置同車站交俾公開步行路線服務，呢頁唔會儲存。版 3。";
+      foot += "計行路時會將你嘅位置同車站交俾公開步行路線服務，呢頁唔會儲存。版 4。";
       setText("detailFoot", foot);
     }
 
@@ -1573,8 +1985,18 @@
       detail = {
         snapshot: snapBus(card),
         stop: stopForMode(mode),
-        unmatched: false
+        unmatched: false,
+        boarded: false,
+        boardHow: null,
+        declined: false,
+        alightRows: [],
+        alightError: null,
+        alightLoaded: false,
+        trackedEtaMs: null,
+        didFitBus: false,
+        detect: null
       };
+      prevFix = null;
       walkRoute = null;
       walkError = null;
       walkLoading = false;
@@ -1596,6 +2018,7 @@
       if (!detailOpen) return;
       detailOpen = false;
       detail = null;
+      alightGen += 1;
       routeGen += 1;
       walkLoading = false;
       stopGeo();
@@ -1642,6 +2065,34 @@
     mapFitBtn.addEventListener("click", function () {
       mapState.userPanned = false;
       fitMap(true);
+    });
+    const boardBtn = document.getElementById("boardBtn");
+    boardBtn.addEventListener("click", function () {
+      // Manual 已上車 / 未上車. This control does not ask for location again.
+      if (!detailOpen || !detail || !Onboard) return;
+      if (detail.boarded) {
+        alightGen += 1;
+        detail.boarded = false;
+        detail.boardHow = null;
+        detail.declined = true;
+        detail.didFitBus = false;
+        mapState.userPanned = false;
+        paintDetail(new Date());
+        drawStopMarker();
+        drawRouteLine();
+        fitMap(true);
+        if (userFix) maybeRoute(true);
+        return;
+      }
+      detail.boarded = true;
+      detail.boardHow = "manual";
+      detail.declined = false;
+      detail.didFitBus = false;
+      detail.alightLoaded = false;
+      detail.alightError = null;
+      mapState.userPanned = false;
+      loadAlightEta();
+      paintDetail(new Date());
     });
     window.addEventListener("popstate", function () {
       if (detailOpen) teardownDetail();
@@ -1710,8 +2161,22 @@
         source: "fallback"
       };
     }
+    if (Onboard) {
+      const cachedLeg = readLegCache();
+      if (cachedLeg) leg = cachedLeg;
+      else {
+        leg = {
+          home: Onboard.ROUTES.home.journeyFallbackSec,
+          work: Onboard.ROUTES.work.journeyFallbackSec,
+          source: "fallback"
+        };
+      }
+    } else {
+      document.getElementById("boardBtn").hidden = true;
+    }
     loadEta(false);
     loadJourney();
+    loadLeg();
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(function () {});
     }
