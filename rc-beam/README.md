@@ -1,31 +1,31 @@
-# 矩形樑配筋
+# Rectangular RC Beam Design
 
-按香港屋宇署《混凝土結構使用守則》2013（2020 Edition，修訂至 2024年 4 月）計算**矩形**鋼筋混凝土樑的受彎及受剪配筋。計算在瀏覽器內完成，不需要伺服器或 API 金鑰。
+Flexural and shear reinforcement for a **rectangular** reinforced concrete beam, to the Hong Kong Buildings Department Code of Practice for Structural Use of Concrete 2013 (2020 Edition, amended to April 2024). The calculation runs in the browser. It needs no server and no API key.
 
-這是計算輔助，不能代替合資格工程師的設計覆核。
+This is a calculation aid. It does not replace design review by a qualified engineer.
 
-## 開啟
+## Open
 
-路徑都是相對的，放在 GitHub Pages 的專案網站根目錄（例如 `/rc-beam/`）也可以直接開啟。倉庫裡有空的 `.nojekyll`，Pages 不會用 Jekyll 處理這些檔案。
+Paths are relative, so the page also opens when this folder is a subdirectory of a GitHub Pages project site (for example `/rc-beam/`). An empty `.nojekyll` is included so Pages does not run these files through Jekyll.
 
-用瀏覽器直接開啟 `index.html`，或在本目錄執行：
+Open `index.html` in a browser, or from this directory run:
 
 ```bash
 python3 -m http.server 43123
 ```
 
-然後開啟 `http://127.0.0.1:43123`。iPhone 可用 Safari「加入主畫面」（已附 `manifest.webmanifest` 及 apple-mobile-web-app 標籤）。
+Then open `http://127.0.0.1:43123`. On iPhone, Safari can add it to the Home Screen (`manifest.webmanifest` and the apple-mobile-web-app tags are included).
 
-## 測試
+## Tests
 
 ```bash
 node --test
 ```
 
-`js/cop2013.test.js` 記載獨立核算過的數值及對應條款，包括單筋、雙筋（受壓鋼筋達到及未達到 0.87 fy）、調幅後才需要受壓鋼筋、最少箍筋、超出最少箍筋，以及違反剪應力上限、4% 配筋上限和深樑限制的情況。
+`js/cop2013.test.js` records independently worked values and the clauses they come from: singly reinforced, doubly reinforced (compression steel at and below 0.87 fy), compression steel required only after redistribution, minimum links, links above the minimum, and failures of the shear-stress limit, the 4% reinforcement limit and the deep-beam limit.
 
-手機寬度的界面截圖在 `docs/screenshots/`：`office-beam.png`（辦公室樑）、`office-steps.png`（計算步驟）、`shear-limit.png`（剪應力超限）。
+Mobile-width screenshots are in `docs/screenshots/`: `office-beam.png` (office beam), `office-steps.png` (calculation steps), `shear-limit.png` (shear stress above the limit).
 
-## 本版範圍
+## Scope of this version
 
-矩形截面、已知極限彎矩 M 與極限剪力 V。翼緣樑、扭力、雙軸彎曲、軸力與彎矩共同作用、預力、壓桿–拉桿、撓度及裂縫寬度直接計算、柱，均不在本版。畫面底部的附註列出未核對的條款。
+Rectangular section, with the ultimate moment M and ultimate shear V known. Flanged beams, torsion, biaxial bending, combined axial force and moment, prestress, strut-and-tie, direct calculation of deflection and crack width, and columns are not in this version. The notes at the bottom of the page list the clauses that are not checked.

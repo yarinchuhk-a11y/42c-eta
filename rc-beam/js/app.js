@@ -2,7 +2,7 @@ import { designBeam } from "./cop2013.js";
 
 const PRESETS = {
   office: {
-    label: "辦公室樑",
+    label: "Office beam",
     values: {
       b: 300, h: 600, cover: 30, linkDia: 10, tensionBar: 25, compressionBar: 20,
       hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 250, V: 180, betaB: "",
@@ -10,7 +10,7 @@ const PRESETS = {
     },
   },
   double: {
-    label: "雙筋",
+    label: "Double steel",
     values: {
       b: 300, h: 600, cover: 30, linkDia: 10, tensionBar: 25, compressionBar: 20,
       hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 500, V: 220, betaB: "",
@@ -18,7 +18,7 @@ const PRESETS = {
     },
   },
   shear: {
-    label: "剪力超限",
+    label: "Shear limit",
     values: {
       b: 250, h: 450, cover: 30, linkDia: 10, tensionBar: 20, compressionBar: 16,
       hagg: 20, fcu: 30, fy: 500, fyv: 500, M: 100, V: 600, betaB: "",
@@ -83,7 +83,7 @@ function render() {
     hagg: numeric.hagg, fcu: numeric.fcu, fy: numeric.fy, fyv: numeric.fyv,
     M: numeric.M, V: numeric.V,
   }).some((item) => Number.isNaN(item))) {
-    output.innerHTML = `<div class="alert">請輸入完整的截面、材料及內力。留空的只有 βb、跨度和側向約束淨距。</div>`;
+    output.innerHTML = `<div class="alert">Enter the full section, materials and forces. Only βb, span and the clear distance between lateral restraints may be left blank.</div>`;
     return;
   }
   const result = designBeam(numeric);
@@ -93,54 +93,54 @@ function render() {
 function renderResult(result) {
   if (!result.flexure || result.flexure.As == null) {
     const failed = (result.checks || []).map(renderCheck).join("");
-    return `${verdict(false, "輸入未能完成矩形截面計算。")}${failed ? `<section class="panel"><h2>限制</h2><div class="checks">${failed}</div></section>` : ""}<section class="panel"><h2>本版未包括</h2>${renderNotes(result.notes)}</section>`;
+    return `${verdict(false, "The input cannot complete a rectangular-section calculation.")}${failed ? `<section class="panel"><h2>Checks</h2><div class="checks">${failed}</div></section>` : ""}<section class="panel"><h2>Not in this version</h2>${renderNotes(result.notes)}</section>`;
   }
   const groups = groupSteps(result.steps || []);
   return `
-    ${verdict(result.ok, result.ok ? "截面符合本版已核對的守則限制。" : "有項目不符合守則限制，不可把這次結果當作合格設計。")}
+    ${verdict(result.ok, result.ok ? "The section meets the code limits checked in this version." : "One or more items do not meet the code limits. Do not treat this result as an adequate design.")}
     ${renderBars(result)}
     ${renderFigure(result)}
     <section class="panel">
-      <h2>限制核對</h2>
+      <h2>Limit checks</h2>
       <div class="checks">${(result.checks || []).map(renderCheck).join("")}</div>
     </section>
     <section class="panel">
-      <h2>計算步驟</h2>
+      <h2>Calculation steps</h2>
       ${groups.map(([name, steps]) => `<h3 class="group-label">${esc(name)}</h3><div class="steps">${steps.map(renderStep).join("")}</div>`).join("")}
     </section>
     <section class="panel">
-      <h2>本版未包括</h2>
+      <h2>Not in this version</h2>
       ${renderNotes(result.notes)}
     </section>`;
 }
 
 function verdict(ok, text) {
   return `<div class="verdict ${ok ? "pass" : "fail"}">
-    <div class="copy"><strong>${ok ? "合格" : "不合格"}</strong><p>${esc(text)}</p></div>
-    <div class="seal">${ok ? "合格" : "不合"}</div>
+    <div class="copy"><strong>${ok ? "Pass" : "Fail"}</strong><p>${esc(text)}</p></div>
+    <div class="seal">${ok ? "Pass" : "Fail"}</div>
   </div>`;
 }
 
 function renderBars(result) {
   const cards = [];
   if (result.tension && result.tension.feasible) {
-    cards.push(card("受拉", result.tension.text, `As = ${fmt(result.tension.area, 0)} mm²　需要 ${fmt(result.flexure.As, 0)}`));
+    cards.push(card("Tension", result.tension.text, `As = ${fmt(result.tension.area, 0)} mm² · required ${fmt(result.flexure.As, 0)}`));
   } else {
-    cards.push(card("受拉", "未能排列", `需要 ${fmt(result.flexure.As, 0)} mm²`));
+    cards.push(card("Tension", "Cannot arrange", `required ${fmt(result.flexure.As, 0)} mm²`));
   }
   if (result.flexure.mode === "double") {
     if (result.compression && result.compression.feasible) {
-      cards.push(card("受壓", result.compression.text, `As′ = ${fmt(result.compression.area, 0)} mm²　需要 ${fmt(result.flexure.AsPrime, 0)}`));
+      cards.push(card("Compression", result.compression.text, `As′ = ${fmt(result.compression.area, 0)} mm² · required ${fmt(result.flexure.AsPrime, 0)}`));
     } else {
-      cards.push(card("受壓", "未能排列", `需要 ${fmt(result.flexure.AsPrime, 0)} mm²`));
+      cards.push(card("Compression", "Cannot arrange", `required ${fmt(result.flexure.AsPrime, 0)} mm²`));
     }
   }
   if (result.links && result.links.feasible) {
     const over = result.shear && result.shear.v > result.shear.vmax + 1e-6;
-    const note = over ? "　v 已超過上限，箍筋不能補救" : "";
-    cards.push(card("箍筋", result.links.text, `Asv/s = ${fmt(result.links.asvPerS, 3)}　需要 ${fmt(result.shear.asvPerS, 3)} mm²/mm${note}`));
+    const note = over ? " · v is above the limit; links cannot correct it" : "";
+    cards.push(card("Links", result.links.text, `Asv/s = ${fmt(result.links.asvPerS, 3)} · required ${fmt(result.shear.asvPerS, 3)} mm²/mm${note}`));
   } else {
-    cards.push(card("箍筋", "未能配箍", result.shear ? `需要 ${fmt(result.shear.asvPerS, 3)} mm²/mm` : ""));
+    cards.push(card("Links", "Cannot provide links", result.shear ? `required ${fmt(result.shear.asvPerS, 3)} mm²/mm` : ""));
   }
   return `<div class="bars">${cards.join("")}</div>`;
 }
@@ -179,13 +179,13 @@ function renderFigure(result) {
   drawLayer(tension, false);
   const stirrup = rect(sx(input.cover), sy(input.cover), (input.b - 2 * input.cover) * scale, (input.h - 2 * input.cover) * scale, `fill="none" stroke="#3d4c57" stroke-width="${Math.max(1, linkDia * scale).toFixed(1)}"`);
   return `<figure class="section-fig">
-    <svg viewBox="0 0 ${width} ${height + 8}" role="img" aria-label="樑截面配筋示意">
+    <svg viewBox="0 0 ${width} ${height + 8}" role="img" aria-label="Beam section reinforcement">
       ${rect(sx(0), sy(0), input.b * scale, input.h * scale, 'fill="#e7e1d6" stroke="#1c1915" stroke-width="1.2"')}
       ${stirrup}
       ${marks}
       <text x="${(sx(0) + (input.b * scale) / 2).toFixed(1)}" y="${(sy(input.h) + 14).toFixed(1)}" text-anchor="middle" font-size="11" fill="#5e584e">b = ${input.b}</text>
     </svg>
-    <figcaption>受拉鋼筋以赤色繪於底部。名義保護層 ${input.cover} mm。多層鋼筋的 d 取至該組形心。</figcaption>
+    <figcaption>Tension reinforcement is shown in red at the bottom. Nominal cover ${input.cover} mm. For more than one layer, d is taken to the centroid of the group.</figcaption>
   </figure>`;
 }
 
@@ -199,7 +199,7 @@ function positions(b, cover, linkDia, phi, count) {
 function renderCheck(check) {
   const pass = check.pass !== false;
   return `<article class="check">
-    <div class="tag ${pass ? "pass" : "fail"}">${pass ? "合格" : "不合"}</div>
+    <div class="tag ${pass ? "pass" : "fail"}">${pass ? "Pass" : "Fail"}</div>
     <div>
       <b><span class="clause">${esc(check.clause)}</span></b>
       <p>${esc(check.detail)}</p>
@@ -237,7 +237,7 @@ function groupSteps(steps) {
 
 function fmt(value, digits) {
   if (!Number.isFinite(value)) return "—";
-  return value.toLocaleString("zh-HK", {
+  return value.toLocaleString("en-GB", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });

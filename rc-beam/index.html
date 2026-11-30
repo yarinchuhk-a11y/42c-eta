@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="zh-HK">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1c1915">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="樑配筋">
-  <meta name="description" content="按香港《混凝土結構使用守則》2013（2020 Edition，修訂至 2024年 4 月）計算矩形鋼筋混凝土樑的受彎及受剪配筋。">
-  <title>矩形樑配筋 · 混凝土結構使用守則 2013</title>
+  <meta name="apple-mobile-web-app-title" content="RC Beam">
+  <meta name="description" content="Flexural and shear reinforcement for rectangular reinforced concrete beams to the Code of Practice for Structural Use of Concrete 2013 (2020 Edition, amended to April 2024).">
+  <title>Rectangular RC Beam Design</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png" sizes="192x192">
   <link rel="apple-touch-icon" href="icon-180.png">
@@ -19,8 +19,8 @@
     <header class="masthead">
       <div>
         <p class="kicker">Hong Kong CoP 2013</p>
-        <h1>矩形樑配筋</h1>
-        <p class="edition">受彎及受剪 · 工地與辦公室計算</p>
+        <h1>Rectangular RC Beam Design</h1>
+        <p class="edition">Flexure and shear · site and office calculations</p>
       </div>
       <div class="mark" aria-hidden="true">
         <svg viewBox="0 0 36 36">
@@ -35,49 +35,49 @@
       </div>
     </header>
 
-    <div class="presets" id="presets" aria-label="示例"></div>
+    <div class="presets" id="presets" aria-label="Examples"></div>
 
     <form id="beam-form" autocomplete="off">
       <section class="panel">
-        <h2>截面</h2>
+        <h2>Section</h2>
         <div class="grid">
-          <label class="field"><span>闊度 <i class="sym">b</i></span><span class="control"><input name="b" inputmode="decimal" value="300" required><small>mm</small></span></label>
-          <label class="field"><span>總深度 <i class="sym">h</i></span><span class="control"><input name="h" inputmode="decimal" value="600"><small>mm</small></span></label>
-          <label class="field"><span>名義保護層 <i class="sym">c</i></span><span class="control"><input name="cover" inputmode="decimal" value="30"><small>mm</small></span></label>
-          <label class="field"><span>箍筋直徑 <i class="sym">φv</i></span><span class="control"><input name="linkDia" inputmode="decimal" value="10"><small>mm</small></span></label>
-          <label class="field"><span>假設受拉筋 <i class="sym">φ</i></span><span class="control"><input name="tensionBar" inputmode="decimal" value="25"><small>mm</small></span></label>
-          <label class="field"><span>假設受壓筋 <i class="sym">φ′</i></span><span class="control"><input name="compressionBar" inputmode="decimal" value="20"><small>mm</small></span></label>
-          <label class="field wide"><span>骨料標稱最大粒徑 <i class="sym">hagg</i></span><span class="control"><input name="hagg" inputmode="decimal" value="20"><small>mm</small></span></label>
+          <label class="field"><span>Breadth <i class="sym">b</i></span><span class="control"><input name="b" inputmode="decimal" value="300" required><small>mm</small></span></label>
+          <label class="field"><span>Overall depth <i class="sym">h</i></span><span class="control"><input name="h" inputmode="decimal" value="600"><small>mm</small></span></label>
+          <label class="field"><span>Nominal cover <i class="sym">c</i></span><span class="control"><input name="cover" inputmode="decimal" value="30"><small>mm</small></span></label>
+          <label class="field"><span>Link diameter <i class="sym">φv</i></span><span class="control"><input name="linkDia" inputmode="decimal" value="10"><small>mm</small></span></label>
+          <label class="field"><span>Assumed tension bar <i class="sym">φ</i></span><span class="control"><input name="tensionBar" inputmode="decimal" value="25"><small>mm</small></span></label>
+          <label class="field"><span>Assumed compression bar <i class="sym">φ′</i></span><span class="control"><input name="compressionBar" inputmode="decimal" value="20"><small>mm</small></span></label>
+          <label class="field wide"><span>Nominal maximum aggregate size <i class="sym">hagg</i></span><span class="control"><input name="hagg" inputmode="decimal" value="20"><small>mm</small></span></label>
         </div>
       </section>
 
       <section class="panel">
-        <h2>材料與內力</h2>
+        <h2>Materials and forces</h2>
         <div class="grid">
           <label class="field"><span><i class="sym">fcu</i></span><span class="control"><input name="fcu" inputmode="decimal" value="35"><small>N/mm²</small></span></label>
-          <label class="field"><span><i class="sym">fy</i> 受拉</span><span class="control"><input name="fy" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
-          <label class="field"><span><i class="sym">fyv</i> 箍筋</span><span class="control"><input name="fyv" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
-          <label class="field"><span>暴露情況</span><select name="exposure">
-            <option value="1">1 輕度 · 樑</option>
-            <option value="2">2 中度</option>
-            <option value="3">3 嚴重</option>
-            <option value="4">4 非常嚴重</option>
-            <option value="0">不查表 4.2</option>
+          <label class="field"><span><i class="sym">fy</i> tension</span><span class="control"><input name="fy" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
+          <label class="field"><span><i class="sym">fyv</i> links</span><span class="control"><input name="fyv" inputmode="decimal" value="500"><small>N/mm²</small></span></label>
+          <label class="field"><span>Exposure</span><select name="exposure">
+            <option value="1">1 Mild · beams</option>
+            <option value="2">2 Moderate</option>
+            <option value="3">3 Severe</option>
+            <option value="4">4 Very severe</option>
+            <option value="0">Skip Table 4.2</option>
           </select></label>
-          <label class="field"><span>極限彎矩 <i class="sym">M</i></span><span class="control"><input name="M" inputmode="decimal" value="250"><small>kNm</small></span></label>
-          <label class="field"><span>極限剪力 <i class="sym">V</i></span><span class="control"><input name="V" inputmode="decimal" value="180"><small>kN</small></span></label>
-          <label class="field wide"><span>彎矩調幅比 <i class="sym">βb</i></span><span class="control"><input name="betaB" inputmode="decimal" placeholder="留空 = 不超過 10%"></span></label>
+          <label class="field"><span>Ultimate moment <i class="sym">M</i></span><span class="control"><input name="M" inputmode="decimal" value="250"><small>kNm</small></span></label>
+          <label class="field"><span>Ultimate shear <i class="sym">V</i></span><span class="control"><input name="V" inputmode="decimal" value="180"><small>kN</small></span></label>
+          <label class="field wide"><span>Redistribution ratio <i class="sym">βb</i></span><span class="control"><input name="betaB" inputmode="decimal" placeholder="Blank = not exceeding 10%"></span></label>
         </div>
         <details class="details">
-          <summary>跨度與側向穩定（可選）</summary>
+          <summary>Span and lateral stability (optional)</summary>
           <div class="grid">
-            <label class="field"><span>跨度 <i class="sym">l</i></span><span class="control"><input name="span" inputmode="decimal" placeholder="深樑判斷"><small>mm</small></span></label>
-            <label class="field"><span>支承</span><select name="support">
-              <option value="simple">簡支</option>
-              <option value="continuous" selected>連續</option>
-              <option value="cantilever">懸臂</option>
+            <label class="field"><span>Span <i class="sym">l</i></span><span class="control"><input name="span" inputmode="decimal" placeholder="Deep-beam check"><small>mm</small></span></label>
+            <label class="field"><span>Support</span><select name="support">
+              <option value="simple">Simply supported</option>
+              <option value="continuous" selected>Continuous</option>
+              <option value="cantilever">Cantilever</option>
             </select></label>
-            <label class="field wide"><span>側向約束淨距</span><span class="control"><input name="restraint" inputmode="decimal" placeholder="留空則不查第 6.1.2.1(d) 條"><small>mm</small></span></label>
+            <label class="field wide"><span>Clear distance between lateral restraints</span><span class="control"><input name="restraint" inputmode="decimal" placeholder="Blank skips clause 6.1.2.1(d)"><small>mm</small></span></label>
           </div>
         </details>
       </section>
@@ -86,8 +86,8 @@
     <div id="output" aria-live="polite"></div>
 
     <footer class="foot">
-      <p>依據《混凝土結構使用守則》2013（2020 Edition，修訂至 2024年 4 月）。</p>
-      <p>本工具是計算輔助，不能代替合資格工程師的設計覆核。</p>
+      <p>To the Code of Practice for Structural Use of Concrete 2013 (2020 Edition, amended to April 2024).</p>
+      <p>This is a calculation aid. It does not replace design review by a qualified engineer.</p>
     </footer>
   </main>
   <script type="module" src="js/app.js"></script>
