@@ -7,7 +7,7 @@
        lat 22.361453  long 114.103121  青衣轉車站 - 長安總站
 
    The office point is only used to notice that the GPS fix is still at
-   萬禧廣場 / 萬廸廣場 and to mention lift time separately. It is the
+   萬禧廣場 and to mention lift time separately. It is the
    Lands Department ALS address point for 大有街 3 號:
      GeoAddress 3856522127T20160405
      latitude 22.33821  longitude 114.19917
