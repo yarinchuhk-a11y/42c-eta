@@ -430,6 +430,80 @@ function layoutClear(b, cover, linkDia, phi, count, hagg, sMax) {
   return { clear, gapMin, bClear, face };
 }
 
+function spanBetweenCentres(b, cover, linkDia, diameter) {
+  return b - 2 * (cover + linkDia + diameter / 2);
+}
+
+/** Centre-to-centre spacing across the breadth, for a bar count already accepted by layoutClear. */
+export function countForCentreSpacing({ b, cover, linkDia, diameter, spacing }) {
+  if (!(diameter > 0) || !(spacing > 0)) return null;
+  const span = spanBetweenCentres(b, cover, linkDia, diameter);
+  if (!(span > 0)) return null;
+  if (spacing > span + 1e-6) return 1;
+  return Math.min(Math.floor(span / spacing + 1e-6) + 1, 20);
+}
+
+/** Value to show in the spacing field so countForCentreSpacing returns the same count. */
+export function spacingFieldFromCount({ b, cover, linkDia, diameter, count }) {
+  if (!(diameter > 0) || !(count >= 1)) return null;
+  const span = spanBetweenCentres(b, cover, linkDia, diameter);
+  if (!(span > 0)) return null;
+  if (count <= 1) return Math.ceil((span + 0.05) * 10) / 10;
+  const exact = span / (count - 1);
+  let value = Math.floor(exact * 10 + 1e-9) / 10;
+  if (!(value > 0)) return exact;
+  let guard = 0;
+  while (guard < 6 && countForCentreSpacing({ b, cover, linkDia, diameter, spacing: value }) !== count) {
+    value = Math.round((value - 0.1) * 10) / 10;
+    guard += 1;
+    if (!(value > 0)) return exact;
+  }
+  return value;
+}
+
+function describeLayout(b, cover, linkDia, phi, count, hagg, sMax) {
+  const gapMin = clearGap(phi, hagg);
+  const bClear = b - 2 * cover - 2 * linkDia;
+  const fit = layoutClear(b, cover, linkDia, phi, count, hagg, sMax);
+  if (fit) return { ok: true, clear: fit.clear, gapMin, detail: "" };
+  if (!(bClear > 0) || !(count >= 1)) {
+    return { ok: false, clear: null, gapMin, detail: "There is no clear breadth left for the longitudinal bars." };
+  }
+  if (!(count > 1)) {
+    return {
+      ok: false,
+      clear: null,
+      gapMin,
+      detail: `A single bar is further than half the maximum spacing (${fmt(sMax, 0)} mm) from the side face.`,
+    };
+  }
+  const clear = (bClear - count * phi) / (count - 1);
+  if (clear + 1e-6 < gapMin) {
+    return {
+      ok: false,
+      clear,
+      gapMin,
+      detail: clear < 0
+        ? `The bars do not fit within the clear breadth of ${fmt(bClear, 0)} mm.`
+        : `Horizontal clear distance ${fmt(clear, 1)} mm is less than the minimum ${fmt(gapMin, 0)} mm.`,
+    };
+  }
+  if (Number.isFinite(sMax) && clear > sMax + 1e-6) {
+    return {
+      ok: false,
+      clear,
+      gapMin,
+      detail: `Horizontal clear distance ${fmt(clear, 1)} mm exceeds the maximum ${fmt(sMax, 0)} mm.`,
+    };
+  }
+  return {
+    ok: false,
+    clear,
+    gapMin,
+    detail: `The side cover to the first bar exceeds half the maximum spacing (${fmt(sMax, 0)} mm).`,
+  };
+}
+
 function centroidFromFace(cover, linkDia, phi, layers, hagg) {
   const gap = clearGap(phi, hagg);
   const y0 = cover + linkDia + phi / 2;
@@ -526,6 +600,48 @@ export function formatBars(bars) {
   const layerText = bars.layers === 1 ? "single layer" : `${bars.layers} layers, ${bars.countPerLayer} per layer`;
   const total = bars.countPerLayer * bars.layers;
   return `${total}T${bars.diameter} (${layerText})`;
+}
+
+function normalizeLayers(value) {
+  const layers = Math.round(Number(value));
+  if (layers === 2 || layers === 3) return layers;
+  return 1;
+}
+
+function longitudinalFromUser(spec, { b, h, cover, linkDia, hagg, sMax, otherInner = 0 }) {
+  const diameter = Number(spec.diameter);
+  const spacing = Number(spec.spacing);
+  const layers = normalizeLayers(spec.layers);
+  const count = countForCentreSpacing({ b, cover, linkDia, diameter, spacing });
+  if (!(diameter > 0) || !(count >= 1)) {
+    return {
+      feasible: false,
+      userSpecified: true,
+      code: "input",
+      failureDetail: "Enter a bar size and a centre-to-centre spacing.",
+    };
+  }
+  const face = centroidFromFace(cover, linkDia, diameter, layers, hagg);
+  const depthOk = face.inner + otherInner < h - 1e-6;
+  const layout = describeLayout(b, cover, linkDia, diameter, count, hagg, sMax);
+  const bars = {
+    feasible: true,
+    userSpecified: true,
+    diameter,
+    countPerLayer: count,
+    layers,
+    area: count * layers * barArea(diameter),
+    clear: layout.clear,
+    gapMin: layout.gapMin,
+    face,
+    centroid: face.y,
+    lapDiameterSum: count * diameter,
+    spacingOk: layout.ok && depthOk,
+    areaOk: true,
+    layoutDetail: depthOk ? layout.detail : "The bars do not fit within the section depth.",
+  };
+  bars.text = formatBars(bars);
+  return bars;
 }
 
 function barXs(b, cover, linkDia, phi, count) {
@@ -669,6 +785,40 @@ function rankLess(a, b) {
 export function formatLinks(links) {
   if (!links || !links.feasible) return "Cannot provide links";
   return `${links.legs}-leg T${links.diameter} @ ${links.spacing} mm`;
+}
+
+function linksFromUser(spec) {
+  const diameter = Number(spec.diameter);
+  const spacing = Number(spec.spacing);
+  const legs = Math.round(Number(spec.legs));
+  if (!(diameter > 0) || !(spacing > 0) || ![2, 3, 4, 5, 6, 8].includes(legs)) {
+    return {
+      feasible: false,
+      userSpecified: true,
+      code: "input",
+      failureDetail: "Enter a link size, a spacing and the number of legs.",
+    };
+  }
+  const area = legs * barArea(diameter);
+  const links = {
+    feasible: true,
+    userSpecified: true,
+    diameter,
+    legs,
+    spacing,
+    area,
+    asvPerS: area / spacing,
+    outerAsvPerS: (2 * barArea(diameter)) / spacing,
+    spacingLimit: null,
+    limitNotes: [],
+    outerDemand: 0,
+    minDia: 6,
+    spacingOk: true,
+    fitOk: true,
+    fitDetail: "",
+  };
+  links.text = formatLinks(links);
+  return links;
 }
 
 export function sideFaceBars(h, b, fy) {
@@ -942,7 +1092,107 @@ function torsionLinkOptions(data, linkDia) {
   };
 }
 
+function normalizeProvided(input) {
+  if (!input || typeof input !== "object" || !input.provided || typeof input.provided !== "object") return null;
+  const source = input.provided;
+  const tension = source.tension && typeof source.tension === "object" ? source.tension : null;
+  const compression = source.compression && typeof source.compression === "object" ? source.compression : null;
+  const links = source.links && typeof source.links === "object" ? source.links : null;
+  if (!tension && !compression && !links) return null;
+  return { tension, compression, links };
+}
+
+function userBarFailure(bars, asTarget) {
+  const problems = [];
+  if (bars.spacingOk === false && bars.layoutDetail) problems.push(bars.layoutDetail);
+  if (asTarget != null && bars.area + 1e-6 < asTarget) {
+    problems.push(`As = ${fmt(bars.area, 0)} mm² is less than the required ${fmt(asTarget, 0)} mm².`);
+  }
+  if (!problems.length) return "";
+  return `${bars.text}. ${problems.join(" ")}`;
+}
+
+function finalizeUserLinks(links, { data, geom, shear, tension, compression }) {
+  const d = geom.d;
+  let spacingLimit = 0.75 * d;
+  const notes = ["0.75d"];
+  const compressionBars = compression && compression.feasible ? compression : null;
+  const tensionBars = tension && tension.feasible ? tension : { diameter: data.tensionBar, countPerLayer: 2 };
+  if (compressionBars) {
+    const smallest = Math.min(tensionBars.diameter, compressionBars.diameter);
+    const containment = Math.min(12 * smallest, data.b, 400);
+    if (containment < spacingLimit) spacingLimit = containment;
+    notes.push("9.5.2.1");
+  }
+  const torsion = torsionLinkOptions(data, links.diameter);
+  let outerDemand = 0;
+  if (torsion.torsionAsvPerS > 0) {
+    outerDemand = combinedOuterDemand(shear.asvPerS, torsion.torsionAsvPerS, links.legs);
+    if (Number.isFinite(torsion.torsionSpacingLimit) && torsion.torsionSpacingLimit < spacingLimit) {
+      spacingLimit = torsion.torsionSpacingLimit;
+    }
+    notes.push("6.3.6 / 6.3.7");
+  }
+  const largest = Math.max(tensionBars.diameter, compressionBars ? compressionBars.diameter : 0);
+  const minDia = compressionBars ? Math.max(6, largest / 4) : 6;
+  const fit = linksFit(data.b, data.cover, links.diameter, links.legs, d, tensionBars, compressionBars);
+  const diaOk = links.diameter + 1e-9 >= minDia;
+  links.spacingLimit = spacingLimit;
+  links.limitNotes = notes;
+  links.outerDemand = outerDemand;
+  links.minDia = minDia;
+  links.spacingOk = links.spacing <= spacingLimit + 1e-6;
+  links.fitOk = Boolean(fit) && diaOk;
+  links.asvPerS = links.area / links.spacing;
+  links.outerAsvPerS = (2 * barArea(links.diameter)) / links.spacing;
+  if (!diaOk) {
+    links.fitDetail = `Link diameter ${fmt(links.diameter, 0)} mm is less than one quarter of the largest longitudinal bar.`;
+  } else if (!fit) {
+    links.fitDetail = "The link legs do not fit the section or do not restrain the longitudinal bars within the limits used for the automatic arrangement.";
+  } else {
+    links.fitDetail = "";
+  }
+}
+
+function finalizeUserSteel(tension, compression, links, { data, geom, flex, shear, limits, sMax }) {
+  const linkDia = geom && geom.linkDia != null ? geom.linkDia : data.linkDia;
+  if (tension && tension.userSpecified && tension.feasible && geom) {
+    const otherInner = compression && compression.feasible && compression.face ? compression.face.inner : 0;
+    const face = centroidFromFace(data.cover, linkDia, tension.diameter, tension.layers, data.hagg);
+    const depthOk = face.inner + otherInner < data.h - 1e-6;
+    const layout = describeLayout(data.b, data.cover, linkDia, tension.diameter, tension.countPerLayer, data.hagg, sMax);
+    tension.clear = layout.clear;
+    tension.gapMin = layout.gapMin;
+    tension.face = face;
+    tension.centroid = face.y;
+    tension.spacingOk = layout.ok && depthOk;
+    tension.layoutDetail = depthOk ? layout.detail : "The bars do not fit within the section depth.";
+    const asTarget = flex && flex.As != null
+      ? (limits.applicable ? Math.max(flex.As, limits.AsMin) : flex.As)
+      : null;
+    tension.areaOk = asTarget == null || tension.area + 1e-6 >= asTarget;
+    tension.failureDetail = userBarFailure(tension, asTarget);
+  }
+  if (compression && compression.userSpecified && compression.feasible && geom) {
+    const otherInner = tension && tension.feasible && tension.face ? tension.face.inner : 0;
+    const face = centroidFromFace(data.cover, linkDia, compression.diameter, compression.layers, data.hagg);
+    const depthOk = face.inner + otherInner < data.h - 1e-6;
+    const layout = describeLayout(data.b, data.cover, linkDia, compression.diameter, compression.countPerLayer, data.hagg, Infinity);
+    compression.clear = layout.clear;
+    compression.gapMin = layout.gapMin;
+    compression.face = face;
+    compression.centroid = face.y;
+    compression.spacingOk = layout.ok && depthOk;
+    compression.layoutDetail = depthOk ? layout.detail : "The bars do not fit within the section depth.";
+    compression.failureDetail = userBarFailure(compression, null);
+  }
+  if (links && links.userSpecified && links.feasible && geom && shear) {
+    finalizeUserLinks(links, { data, geom, shear, tension, compression });
+  }
+}
+
 export function designBeam(input) {
+  const provided = normalizeProvided(input);
   const checks = [];
   const notes = baseNotes();
   const steps = [];
@@ -1027,11 +1277,14 @@ export function designBeam(input) {
   let shear = null;
   let links = null;
   let geom = null;
+  if (provided && provided.links && Number(provided.links.diameter) > 0) {
+    linkDia = Number(provided.links.diameter);
+  }
 
   for (let iter = 0; iter < 8; iter += 1) {
     geom = depthsFromState(data, linkDia, tension, compression);
     if (!(geom.d > 20) || geom.dPrime >= geom.d) {
-      return finish({
+      const geometryFailure = finish({
         ok: false,
         code: "geometry",
         checks: checks.concat([{
@@ -1045,6 +1298,8 @@ export function designBeam(input) {
         input: data,
         geometry: geom,
       });
+      if (provided) geometryFailure.userProvided = true;
+      return geometryFailure;
     }
     flex = flexureSection({
       b: data.b,
@@ -1060,33 +1315,54 @@ export function designBeam(input) {
     const asTarget = limits.applicable ? Math.max(flex.As, limits.AsMin) : flex.As;
     const sMax = crackSpacingLimit(data.fy, redist.spacingBeta || 1);
     const otherInner = flex.mode === "double" ? geom.compressionInner : 0;
-    const nextTension = selectLongitudinal({
-      AsTarget: asTarget,
-      b: data.b,
-      h: data.h,
-      cover: data.cover,
-      linkDia,
-      hagg: data.hagg,
-      sMax,
-      preferredDiameter: data.tensionBar,
-      otherInner,
-      minCount: 2,
-    });
-    let nextCompression = null;
-    if (flex.mode === "double") {
-      const aspTarget = Math.max(flex.AsPrime, limits.AsPrimeMin);
-      nextCompression = selectLongitudinal({
-        AsTarget: aspTarget,
+    const nextTension = provided && provided.tension
+      ? longitudinalFromUser(provided.tension, {
         b: data.b,
         h: data.h,
         cover: data.cover,
         linkDia,
         hagg: data.hagg,
-        sMax: Infinity,
-        preferredDiameter: data.compressionBar,
-        otherInner: nextTension.feasible ? nextTension.face.inner : geom.tensionInner,
+        sMax,
+        otherInner,
+      })
+      : selectLongitudinal({
+        AsTarget: asTarget,
+        b: data.b,
+        h: data.h,
+        cover: data.cover,
+        linkDia,
+        hagg: data.hagg,
+        sMax,
+        preferredDiameter: data.tensionBar,
+        otherInner,
         minCount: 2,
       });
+    let nextCompression = null;
+    if (flex.mode === "double") {
+      const aspTarget = Math.max(flex.AsPrime, limits.AsPrimeMin);
+      const compressionInner = nextTension.feasible && nextTension.face ? nextTension.face.inner : geom.tensionInner;
+      nextCompression = provided && provided.compression
+        ? longitudinalFromUser(provided.compression, {
+          b: data.b,
+          h: data.h,
+          cover: data.cover,
+          linkDia,
+          hagg: data.hagg,
+          sMax: Infinity,
+          otherInner: compressionInner,
+        })
+        : selectLongitudinal({
+          AsTarget: aspTarget,
+          b: data.b,
+          h: data.h,
+          cover: data.cover,
+          linkDia,
+          hagg: data.hagg,
+          sMax: Infinity,
+          preferredDiameter: data.compressionBar,
+          otherInner: compressionInner,
+          minCount: 2,
+        });
     }
     const trialGeom = depthsFromState(data, linkDia, nextTension.feasible ? nextTension : null, nextCompression && nextCompression.feasible ? nextCompression : null);
     const asForShear = nextTension.feasible ? nextTension.area : asTarget;
@@ -1104,18 +1380,20 @@ export function designBeam(input) {
       nextCompression && nextCompression.feasible ? nextCompression.diameter : 0,
     );
     const torsionLinks = torsionLinkOptions(data, linkDia);
-    const nextLinks = selectLinks({
-      b: data.b,
-      d: trialGeom.d,
-      cover: data.cover,
-      asvPerS: shear.asvPerS,
-      tension: nextTension.feasible ? nextTension : { diameter: data.tensionBar, countPerLayer: 2 },
-      compression: nextCompression && nextCompression.feasible ? nextCompression : null,
-      preferredDiameter: data.linkDia,
-      largestLongitudinal: largestBar,
-      torsionAsvPerS: torsionLinks.torsionAsvPerS,
-      torsionSpacingLimit: torsionLinks.torsionSpacingLimit,
-    });
+    const nextLinks = provided && provided.links
+      ? linksFromUser(provided.links)
+      : selectLinks({
+        b: data.b,
+        d: trialGeom.d,
+        cover: data.cover,
+        asvPerS: shear.asvPerS,
+        tension: nextTension.feasible ? nextTension : { diameter: data.tensionBar, countPerLayer: 2 },
+        compression: nextCompression && nextCompression.feasible ? nextCompression : null,
+        preferredDiameter: data.linkDia,
+        largestLongitudinal: largestBar,
+        torsionAsvPerS: torsionLinks.torsionAsvPerS,
+        torsionSpacingLimit: torsionLinks.torsionSpacingLimit,
+      });
     const nextLinkDia = nextLinks.feasible ? nextLinks.diameter : linkDia;
     const stableTension = sameBars(tension, nextTension);
     const stableComp = sameBars(compression, nextCompression);
@@ -1153,7 +1431,7 @@ export function designBeam(input) {
     As: asForShear,
     withMinLinks: true,
   });
-  if (!links || !links.feasible) {
+  if ((!links || !links.feasible) && !(provided && provided.links)) {
     const torsionLinks = torsionLinkOptions(data, linkDia);
     links = selectLinks({
       b: data.b,
@@ -1170,6 +1448,7 @@ export function designBeam(input) {
   }
 
   const sMax = crackSpacingLimit(data.fy, (flex.redistribution && flex.redistribution.spacingBeta) || 1);
+  finalizeUserSteel(tension, compression, links, { data, geom, flex, shear, limits, sMax });
   buildSteps(steps, data, geom, flex, shear, limits, tension, compression, links, sMax);
 
   if (!redist.ok && redist.code === "beta-30") {
@@ -1256,11 +1535,14 @@ export function designBeam(input) {
 
   if (flex && flex.mode === "double" && flex.AsPrime != null && limits.AsPrimeMin != null) {
     const aspProv = compression && compression.feasible ? compression.area : 0;
+    const aspRequired = Math.max(flex.AsPrime, limits.AsPrimeMin);
     passing = pushCheck(checks, {
       id: "as-prime-min",
-      pass: aspProv + 1e-6 >= Math.max(flex.AsPrime, limits.AsPrimeMin),
+      pass: aspProv + 1e-6 >= aspRequired,
       clause: "Table 9.1",
-      detail: `Compression reinforcement required by equation 6.15 is ${fmt(flex.AsPrime, 0)} mm². The simplified minimum for a rectangular beam is 0.2% × bh = ${fmt(limits.AsPrimeMin, 0)} mm².`,
+      detail: compression && compression.userSpecified
+        ? `Provided ${fmt(aspProv, 0)} mm². Compression reinforcement required by equation 6.15 is ${fmt(flex.AsPrime, 0)} mm². The simplified minimum for a rectangular beam is 0.2% × bh = ${fmt(limits.AsPrimeMin, 0)} mm².`
+        : `Compression reinforcement required by equation 6.15 is ${fmt(flex.AsPrime, 0)} mm². The simplified minimum for a rectangular beam is 0.2% × bh = ${fmt(limits.AsPrimeMin, 0)} mm².`,
     }) && passing;
     passing = pushCheck(checks, {
       id: "as-prime-max",
@@ -1275,14 +1557,19 @@ export function designBeam(input) {
       id: "tension-fit",
       pass: false,
       clause: "8.2 / 9.2.1.4",
-      detail: "The required tension reinforcement cannot be arranged within the clear-distance and maximum-spacing limits.",
+      detail: tension.userSpecified && tension.failureDetail
+        ? tension.failureDetail
+        : "The required tension reinforcement cannot be arranged within the clear-distance and maximum-spacing limits.",
     });
   } else if (tension && tension.feasible) {
+    const userFail = tension.userSpecified === true && (tension.areaOk === false || tension.spacingOk === false);
     passing = pushCheck(checks, {
       id: "tension-fit",
-      pass: true,
+      pass: !userFail,
       clause: "8.2 / 9.2.1.4",
-      detail: `${tension.text}, As = ${fmt(tension.area, 0)} mm².${tension.clear == null ? "" : ` Horizontal clear distance ${fmt(tension.clear, 1)} mm (minimum ${fmt(tension.gapMin, 0)} mm, maximum ${fmt(sMax, 0)} mm).`}`,
+      detail: userFail && tension.failureDetail
+        ? tension.failureDetail
+        : `${tension.text}, As = ${fmt(tension.area, 0)} mm².${tension.clear == null ? "" : ` Horizontal clear distance ${fmt(tension.clear, 1)} mm (minimum ${fmt(tension.gapMin, 0)} mm, maximum ${fmt(sMax, 0)} mm).`}`,
     }) && passing;
     const lapLimit = 0.4 * data.b;
     if (tension.lapDiameterSum > lapLimit + 1e-6) {
@@ -1300,14 +1587,19 @@ export function designBeam(input) {
         id: "compression-fit",
         pass: false,
         clause: "8.2",
-        detail: "The required compression reinforcement cannot be arranged.",
+        detail: compression && compression.userSpecified && compression.failureDetail
+          ? compression.failureDetail
+          : "The required compression reinforcement cannot be arranged.",
       });
     } else {
+      const userFail = compression.userSpecified === true && compression.spacingOk === false;
       passing = pushCheck(checks, {
         id: "compression-fit",
-        pass: true,
+        pass: !userFail,
         clause: "8.2 / 9.2.1.9",
-        detail: `${compression.text}，As′ = ${fmt(compression.area, 0)} mm²。`,
+        detail: userFail && compression.failureDetail
+          ? compression.failureDetail
+          : `${compression.text}，As′ = ${fmt(compression.area, 0)} mm²。`,
       }) && passing;
     }
   }
@@ -1326,7 +1618,9 @@ export function designBeam(input) {
       id: "links",
       pass: false,
       clause: "Table 6.2 / 9.2.2",
-      detail: "The required links cannot be provided in T10–T25 within the spacing and leg-spacing limits.",
+      detail: links && links.userSpecified && links.failureDetail
+        ? links.failureDetail
+        : "The required links cannot be provided in T10–T25 within the spacing and leg-spacing limits.",
     });
   } else if (shear && shear.v <= shear.vmax + 1e-6) {
     const torsionNeed = torsionLinkOptions(data, links.diameter);
@@ -1336,13 +1630,26 @@ export function designBeam(input) {
     const shearOk = links.asvPerS + 1e-9 >= shear.asvPerS;
     const outerOk = !torsionNeed.active
       || (links.outerAsvPerS + 1e-9 >= outerRequired && links.spacing <= torsionNeed.torsionSpacingLimit + 1e-6);
+    const userLinks = links.userSpecified === true;
+    const spacingOk = !userLinks || links.spacingOk !== false;
+    const fitOk = !userLinks || links.fitOk !== false;
+    const linksPass = shearOk && outerOk && spacingOk && fitOk;
+    let linksDetail = torsionNeed.active
+      ? `${links.text}. All legs Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm, shear requires ${fmt(shear.asvPerS, 3)} mm²/mm. Two outer legs Asv/sv = ${fmt(links.outerAsvPerS, 3)} mm²/mm; clause 6.3.6 requires ${fmt(outerRequired, 3)} mm²/mm on those legs.`
+      : `${links.text}, Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm; required ${fmt(shear.asvPerS, 3)} mm²/mm. Longitudinal spacing limit ${fmt(links.spacingLimit, 0)} mm.`;
+    if (userLinks && !linksPass) {
+      const reasons = [];
+      if (!shearOk) reasons.push(`Provided Asv/s is less than the required ${fmt(shear.asvPerS, 3)} mm²/mm.`);
+      if (!outerOk) reasons.push("The outer legs do not meet the torsion demand at the spacing limit.");
+      if (!spacingOk) reasons.push(`Spacing ${fmt(links.spacing, 0)} mm exceeds the limit ${fmt(links.spacingLimit, 0)} mm.`);
+      if (!fitOk) reasons.push(links.fitDetail || "The link legs do not satisfy the detailing limits used for the automatic arrangement.");
+      linksDetail = `${linksDetail} ${reasons.join(" ")}`;
+    }
     passing = pushCheck(checks, {
       id: "links",
-      pass: shearOk && outerOk,
+      pass: linksPass,
       clause: torsionNeed.active ? "Table 6.2 / 6.3.6" : "Table 6.2 / 9.4",
-      detail: torsionNeed.active
-        ? `${links.text}. All legs Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm, shear requires ${fmt(shear.asvPerS, 3)} mm²/mm. Two outer legs Asv/sv = ${fmt(links.outerAsvPerS, 3)} mm²/mm; clause 6.3.6 requires ${fmt(outerRequired, 3)} mm²/mm on those legs.`
-        : `${links.text}, Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm; required ${fmt(shear.asvPerS, 3)} mm²/mm. Longitudinal spacing limit ${fmt(links.spacingLimit, 0)} mm.`,
+      detail: linksDetail,
     }) && passing;
   } else if (links) {
     notes.push({
@@ -1447,7 +1754,7 @@ export function designBeam(input) {
   notes.push(...service.notes);
   steps.push(...service.steps);
 
-  return finish({
+  const result = finish({
     ok: passing && checks.every((check) => check.pass !== false),
     checks,
     notes,
@@ -1467,6 +1774,8 @@ export function designBeam(input) {
     spacingLimit: sMax,
     linkDiameterUsed: linkDia,
   });
+  if (provided) result.userProvided = true;
+  return result;
 }
 
 function sameBars(a, b) {
@@ -1579,7 +1888,10 @@ function buildSteps(steps, data, geom, flex, shear, limits, tension, compression
     add("Provided", "Compression", compression.area, 0, "mm²", "Eq. 6.15 / Table 9.1", compression.text);
   }
   if (links && links.feasible) {
-    add("Provided", "Links", links.asvPerS, 3, "mm²/mm", "6.1.2.5(d) / 9.2.2", `${links.text}. Spacing is the largest 25 mm multiple not exceeding the code limit, not a conventional detailing spacing.`);
+    const note = links.userSpecified
+      ? `${links.text}.`
+      : `${links.text}. Spacing is the largest 25 mm multiple not exceeding the code limit, not a conventional detailing spacing.`;
+    add("Provided", "Links", links.asvPerS, 3, "mm²/mm", "6.1.2.5(d) / 9.2.2", note);
   }
 }
 

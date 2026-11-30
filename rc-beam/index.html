@@ -20,7 +20,7 @@
       <div>
         <p class="kicker">Hong Kong CoP 2013</p>
         <h1>Rectangular RC Beam Design</h1>
-        <p class="edition">Flexure, shear and torsion · site and office calculations</p>
+        <p class="edition">Flexure, shear and torsion</p>
       </div>
       <div class="mark" aria-hidden="true">
         <svg viewBox="0 0 36 36">
@@ -86,7 +86,52 @@
       </section>
     </form>
 
-    <div id="output" aria-live="polite"></div>
+    <div id="output-summary" aria-live="polite"></div>
+
+    <section class="panel provided-panel" id="provided-panel" hidden>
+      <div class="provided-head">
+        <h2>Provided reinforcement</h2>
+        <div class="tag" id="provided-tag" hidden>Pass</div>
+        <button type="button" id="provided-reset">Reset to automatic</button>
+      </div>
+      <p class="lede" id="provided-note">Automatic arrangement. Change a bar size or spacing to check your own reinforcement.</p>
+      <div class="grid">
+        <h3 class="group-label span-2">Tension</h3>
+        <label class="field"><span>Bar size <i class="sym">φ</i></span><span class="control"><input id="prov-tension-size" inputmode="decimal" autocomplete="off" aria-label="Tension bar size"><small>mm</small></span></label>
+        <label class="field"><span>Spacing</span><span class="control"><input id="prov-tension-spacing" inputmode="decimal" autocomplete="off" aria-label="Tension bar spacing"><small>mm c/c</small></span></label>
+        <label class="field"><span>Layers</span><select id="prov-tension-layers" aria-label="Tension layers">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+        </select></label>
+        <div id="prov-compression" class="span-2" hidden>
+          <h3 class="group-label span-2">Compression</h3>
+          <div class="grid">
+            <label class="field"><span>Bar size <i class="sym">φ′</i></span><span class="control"><input id="prov-compression-size" inputmode="decimal" autocomplete="off" aria-label="Compression bar size"><small>mm</small></span></label>
+            <label class="field"><span>Spacing</span><span class="control"><input id="prov-compression-spacing" inputmode="decimal" autocomplete="off" aria-label="Compression bar spacing"><small>mm c/c</small></span></label>
+            <label class="field"><span>Layers</span><select id="prov-compression-layers" aria-label="Compression layers">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+            </select></label>
+          </div>
+        </div>
+        <h3 class="group-label span-2">Links</h3>
+        <label class="field"><span>Bar size <i class="sym">φv</i></span><span class="control"><input id="prov-link-size" inputmode="decimal" autocomplete="off" aria-label="Link bar size"><small>mm</small></span></label>
+        <label class="field"><span>Spacing</span><span class="control"><input id="prov-link-spacing" inputmode="decimal" autocomplete="off" aria-label="Link spacing"><small>mm</small></span></label>
+        <label class="field"><span>Legs</span><select id="prov-link-legs" aria-label="Link legs">
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="6">6</option>
+          <option value="8">8</option>
+        </select></label>
+      </div>
+      <p class="lede" id="provided-readout"></p>
+    </section>
+
+    <div id="output-detail"></div>
 
     <footer class="foot">
       <p>To the Code of Practice for Structural Use of Concrete 2013 (2020 Edition, amended to April 2024).</p>

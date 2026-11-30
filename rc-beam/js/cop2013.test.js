@@ -4,6 +4,7 @@ import {
   alphaMin,
   barArea,
   concreteShearStress,
+  countForCentreSpacing,
   designBeam,
   durabilityCover,
   epsilonCu,
@@ -11,6 +12,7 @@ import {
   longitudinalLimits,
   resolveRedistribution,
   shearSection,
+  spacingFieldFromCount,
 } from "./cop2013.js";
 
 /**
@@ -399,4 +401,165 @@ test("a deep beam is identified from clause 5.2.1.1(a) and is not passed as a no
   assert.equal(result.ok, false);
   const check = result.checks.find((item) => item.id === "deep-beam");
   assert.equal(check.pass, false);
+});
+
+function officeBeam(overrides = {}) {
+  return {
+    b: 300,
+    h: 600,
+    cover: 30,
+    linkDia: 10,
+    tensionBar: 25,
+    compressionBar: 20,
+    hagg: 20,
+    fcu: 35,
+    fy: 500,
+    fyv: 500,
+    M: 250,
+    V: 180,
+    betaB: null,
+    exposure: 1,
+    support: "simple",
+    ...overrides,
+  };
+}
+
+function providedFrom(result) {
+  const linkDia = result.linkDiameterUsed;
+  const input = result.input;
+  const field = (bars) => spacingFieldFromCount({
+    b: input.b,
+    cover: input.cover,
+    linkDia,
+    diameter: bars.diameter,
+    count: bars.countPerLayer,
+  });
+  const provided = {
+    tension: {
+      diameter: result.tension.diameter,
+      layers: result.tension.layers,
+      spacing: field(result.tension),
+    },
+    links: {
+      diameter: result.links.diameter,
+      spacing: result.links.spacing,
+      legs: result.links.legs,
+    },
+  };
+  if (result.compression && result.compression.feasible) {
+    provided.compression = {
+      diameter: result.compression.diameter,
+      layers: result.compression.layers,
+      spacing: field(result.compression),
+    };
+  }
+  return provided;
+}
+
+test("centre spacing shown in the field selects the same bar count", () => {
+  const section = { b: 300, cover: 30, linkDia: 10 };
+  for (const diameter of [12, 20, 25, 32]) {
+    for (const count of [1, 2, 3, 4, 5, 6]) {
+      const spacing = spacingFieldFromCount({ ...section, diameter, count });
+      const again = countForCentreSpacing({ ...section, diameter, spacing });
+      assert.equal(again, count, `T${diameter} count ${count}, spacing ${spacing}`);
+    }
+  }
+});
+
+test("provided reinforcement that repeats the automatic arrangement still passes", () => {
+  const auto = designBeam(officeBeam());
+  assert.equal(auto.ok, true);
+  const again = designBeam({ ...officeBeam(), provided: providedFrom(auto) });
+  assert.equal(again.userProvided, true);
+  assert.equal(again.ok, true, JSON.stringify(again.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(again.tension.countPerLayer, auto.tension.countPerLayer);
+  assert.equal(again.tension.diameter, auto.tension.diameter);
+  assert.equal(again.tension.layers, auto.tension.layers);
+  close(again.tension.area, auto.tension.area, 1e-6, "As provided");
+  assert.equal(again.links.diameter, auto.links.diameter);
+  assert.equal(again.links.legs, auto.links.legs);
+  assert.equal(again.links.spacing, auto.links.spacing);
+  close(again.flexure.As, auto.flexure.As, 0.05, "As required");
+  close(again.geometry.d, auto.geometry.d, 0.05, "d");
+  assert.equal(again.userProvided, true);
+});
+
+test("omitting the provided override keeps the automatic arrangement", () => {
+  const auto = designBeam(officeBeam());
+  const cleared = designBeam(officeBeam());
+  assert.equal(cleared.userProvided, undefined);
+  assert.equal(cleared.tension.text, auto.tension.text);
+  assert.equal(cleared.links.text, auto.links.text);
+  assert.equal(cleared.ok, auto.ok);
+});
+
+test("a closer link spacing than the automatic choice still passes", () => {
+  const auto = designBeam(officeBeam());
+  const provided = providedFrom(auto);
+  provided.links.spacing = 300;
+  const result = designBeam({ ...officeBeam(), provided });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(result.links.spacing, 300);
+  assert.equal(result.links.text, "2-leg T10 @ 300 mm");
+  assert.ok(result.links.asvPerS > auto.links.asvPerS);
+  const links = result.checks.find((item) => item.id === "links");
+  assert.equal(links.pass, true);
+});
+
+test("provided tension short of the required area fails", () => {
+  const result = designBeam({
+    ...officeBeam(),
+    provided: {
+      tension: { diameter: 12, spacing: 150, layers: 1 },
+      links: { diameter: 10, spacing: 200, legs: 2 },
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.tension.feasible);
+  assert.ok(result.tension.area + 1e-6 < result.flexure.As);
+  const check = result.checks.find((item) => item.id === "tension-fit");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /less than the required/);
+});
+
+test("provided bars closer than the minimum clear distance fail even when the area is enough", () => {
+  const result = designBeam({
+    ...officeBeam(),
+    provided: {
+      tension: { diameter: 25, spacing: 40, layers: 1 },
+      links: { diameter: 10, spacing: 200, legs: 2 },
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.tension.area > result.flexure.As);
+  const check = result.checks.find((item) => item.id === "tension-fit");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /less than the minimum/);
+});
+
+test("link spacing wider than the detailing limit fails", () => {
+  const auto = designBeam(officeBeam());
+  const provided = providedFrom(auto);
+  provided.links.spacing = 600;
+  const result = designBeam({ ...officeBeam(), provided });
+  assert.equal(result.ok, false);
+  assert.equal(result.links.spacing, 600);
+  const check = result.checks.find((item) => item.id === "links");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /exceeds the limit|less than the required/);
+});
+
+test("a provided arrangement round-trips a doubly reinforced section", () => {
+  const input = officeBeam({ M: 900, V: 260 });
+  const auto = designBeam(input);
+  assert.equal(auto.flexure.mode, "double");
+  assert.equal(auto.compression.feasible, true);
+  const again = designBeam({ ...input, provided: providedFrom(auto) });
+  assert.equal(again.compression.countPerLayer, auto.compression.countPerLayer);
+  assert.equal(again.compression.diameter, auto.compression.diameter);
+  assert.equal(again.compression.layers, auto.compression.layers);
+  close(again.compression.area, auto.compression.area, 1e-6, "As'");
+  assert.equal(again.tension.countPerLayer, auto.tension.countPerLayer);
+  assert.equal(again.ok, auto.ok, JSON.stringify(again.checks.filter((item) => !item.pass), null, 2));
 });
