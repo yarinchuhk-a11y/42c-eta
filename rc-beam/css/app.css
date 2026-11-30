@@ -16,7 +16,7 @@
   --steel: #3d4c57;
   --shadow: 0 1px 0 rgba(28, 25, 21, 0.04);
   color-scheme: light;
-  font-family: "PingFang HK", "Noto Sans CJK TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", sans-serif;
+  font-family: Inter, "Segoe UI", "Helvetica Neue", "PingFang HK", "Noto Sans", sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -63,10 +63,10 @@ button, input, select { color: inherit; }
 
 h1 {
   margin: 0;
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 650;
   letter-spacing: -0.03em;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 
 .edition {
@@ -172,7 +172,7 @@ h1 {
 }
 
 .sym {
-  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   font-style: normal;
   letter-spacing: 0;
   color: var(--ink);
@@ -227,7 +227,7 @@ h1 {
 
 .bar-card {
   display: grid;
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 104px 1fr;
   gap: 8px;
   align-items: center;
   padding: 10px;
@@ -243,7 +243,7 @@ h1 {
 }
 .bar-card em {
   font-style: normal;
-  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   font-size: 12px;
   color: var(--steel);
 }
@@ -268,6 +268,7 @@ h1 {
 .check, .step {
   display: grid;
   grid-template-columns: 52px 1fr;
+  align-items: start;
   gap: 8px;
   padding: 8px 0;
   border-top: 1px solid var(--line);
@@ -277,10 +278,12 @@ h1 {
 
 .tag {
   align-self: start;
+  justify-self: start;
+  min-width: 44px;
   font-size: 11px;
   letter-spacing: 0.04em;
   text-align: center;
-  padding: 3px 0;
+  padding: 3px 4px;
   border: 1px solid currentColor;
 }
 
@@ -294,7 +297,7 @@ h1 {
 }
 
 .clause {
-  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   font-size: 11px;
   color: var(--seal);
 }
@@ -311,12 +314,12 @@ h1 {
 }
 
 .step .value {
-  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   font-size: 16px;
 }
 
 .step .expr {
-  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   font-size: 12px;
   color: var(--steel);
   line-height: 1.45;
@@ -326,7 +329,7 @@ h1 {
 .group-label {
   margin: 14px 0 0;
   font-size: 12px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 

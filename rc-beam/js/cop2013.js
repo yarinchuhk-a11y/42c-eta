@@ -369,7 +369,7 @@ export function durabilityCover(exposure, fcu) {
     return { checked: false };
   }
   const exp = Number(exposure);
-  if (exp === 5) return { checked: true, special: true, clause: "表 4.2" };
+  if (exp === 5) return { checked: true, special: true, clause: "Table 4.2" };
   const rows = COVER_TABLE[exp];
   if (!rows) return { checked: false };
   const eligible = rows.filter((row) => fcu + 1e-9 >= row.grade);
@@ -378,7 +378,7 @@ export function durabilityCover(exposure, fcu) {
       checked: true,
       sufficientGrade: false,
       minGrade: rows[0].grade,
-      clause: "表 4.2",
+      clause: "Table 4.2",
     };
   }
   const chosen = eligible[eligible.length - 1];
@@ -387,7 +387,7 @@ export function durabilityCover(exposure, fcu) {
     sufficientGrade: true,
     required: chosen.cover,
     gradeUsed: chosen.grade,
-    clause: "表 4.2",
+    clause: "Table 4.2",
   };
 }
 
@@ -508,10 +508,10 @@ export function selectLongitudinal({
 }
 
 export function formatBars(bars) {
-  if (!bars || !bars.feasible) return "未能排列";
-  const layerText = bars.layers === 1 ? "單層" : `${bars.layers} 層，每層 ${bars.countPerLayer} 支`;
+  if (!bars || !bars.feasible) return "Cannot arrange";
+  const layerText = bars.layers === 1 ? "single layer" : `${bars.layers} layers, ${bars.countPerLayer} per layer`;
   const total = bars.countPerLayer * bars.layers;
-  return `${total}T${bars.diameter}（${layerText}）`;
+  return `${total}T${bars.diameter} (${layerText})`;
 }
 
 function barXs(b, cover, linkDia, phi, count) {
@@ -629,8 +629,8 @@ function rankLess(a, b) {
 }
 
 export function formatLinks(links) {
-  if (!links || !links.feasible) return "未能配箍";
-  return `${links.legs} 肢 T${links.diameter} @ ${links.spacing} mm`;
+  if (!links || !links.feasible) return "Cannot provide links";
+  return `${links.legs}-leg T${links.diameter} @ ${links.spacing} mm`;
 }
 
 export function sideFaceBars(h, b, fy) {
@@ -719,7 +719,7 @@ export function designBeam(input) {
       id: "beta",
       pass: false,
       clause: "6.6",
-      detail: "βb 須大於 0 且不大於 1。",
+      detail: "βb must be greater than 0 and not greater than 1.",
     });
     return finish({ ok: false, checks, notes, steps, input: data });
   }
@@ -731,7 +731,7 @@ export function designBeam(input) {
       id: "fcu-range",
       pass: false,
       clause: "6.1 / 6.3",
-      detail: "fcu 須在守則矩形截面公式適用範圍內（不大於 100 N/mm²）。",
+      detail: "fcu must be within the range of the rectangular-section formulae in the code (not greater than 100 N/mm²).",
     });
     return finish({ ok: false, checks, notes, steps, input: data });
   }
@@ -740,7 +740,7 @@ export function designBeam(input) {
       id: "beta",
       pass: false,
       clause: "6.6",
-      detail: "βb 須大於 0 且不大於 1。調幅超過 10% 時，式 6.4 或 6.5 的中和軸限值亦須為正值。",
+      detail: "βb must be greater than 0 and not greater than 1. Where redistribution exceeds 10%, the neutral-axis limit in equation 6.4 or 6.5 must also be positive.",
     });
     return finish({ ok: false, checks, notes, steps, input: data });
   }
@@ -749,7 +749,7 @@ export function designBeam(input) {
       id: "beta",
       pass: false,
       clause: "6.3",
-      detail: "70 < fcu ≤ 100 N/mm² 時不得作彎矩調幅。",
+      detail: "Moment redistribution is not permitted when 70 < fcu ≤ 100 N/mm².",
     });
     return finish({ ok: false, checks, notes, steps, input: data });
   }
@@ -773,7 +773,7 @@ export function designBeam(input) {
           id: "geometry",
           pass: false,
           clause: "6.1.2.4",
-          detail: "保護層、箍筋或鋼筋直徑使有效深度不足。",
+          detail: "The cover, links or bar diameter leave insufficient effective depth.",
         }]),
         notes,
         steps,
@@ -906,19 +906,19 @@ export function designBeam(input) {
       id: "beta",
       pass: false,
       clause: "5.2.9.1",
-      detail: "任何截面的抵抗彎矩不得少於該截面彈性最大彎矩的 70%（βb ≥ 0.7）。",
+      detail: "The resistance moment at any section shall be at least 70% of the maximum elastic moment at that section (βb ≥ 0.7).",
     });
   } else if (redist.ok && redist.exceeds && data.fcu > 70) {
     passing = pushCheck(checks, {
       id: "beta",
       pass: false,
       clause: "6.3",
-      detail: "70 < fcu ≤ 100 N/mm² 時不得作彎矩調幅。",
+      detail: "Moment redistribution is not permitted when 70 < fcu ≤ 100 N/mm².",
     });
   } else {
     const betaDetail = redist.entered
-      ? `βb = ${fmt(redist.betaB, 3)}。${redist.exceeds ? "調幅超過 10%，K′ 按式 6.9。" : "調幅不超過 10%，K′ 按式 6.8。"}`
-      : "未輸入 βb，按調幅不超過 10%（式 6.8）。裂縫淨距式 9.1 取 βb = 1.0。";
+      ? `βb = ${fmt(redist.betaB, 3)}. ${redist.exceeds ? "Redistribution exceeds 10%; K′ follows equation 6.9." : "Redistribution does not exceed 10%; K′ follows equation 6.8."}`
+      : "βb was not entered. Redistribution not exceeding 10% is assumed (equation 6.8). Clear spacing in equation 9.1 uses βb = 1.0.";
     passing = pushCheck(checks, {
       id: "beta",
       pass: true,
@@ -930,7 +930,7 @@ export function designBeam(input) {
     notes.push({
       id: "tall-frame",
       clause: "5.2.9.2",
-      text: "高度超過四層且由構架提供側向穩定時，調幅限於 10%。本計算不會自動套用該限制。",
+      text: "Where the building is more than four storeys high and lateral stability is provided by the frame, redistribution is limited to 10%. This calculation does not apply that limit automatically.",
     });
   }
 
@@ -939,13 +939,13 @@ export function designBeam(input) {
       id: "x-limit",
       pass: flex.x <= flex.xLimit + 0.05,
       clause: redist.exceeds ? (data.fcu <= 45 ? "6.4" : "6.5") : (data.fcu <= 45 ? "6.1" : data.fcu <= 70 ? "6.2" : "6.3"),
-      detail: `x = ${fmt(flex.x, 1)} mm，限值 ${fmt(flex.xLimit, 1)} mm。`,
+      detail: `x = ${fmt(flex.x, 1)} mm; limit ${fmt(flex.xLimit, 1)} mm.`,
     }) && passing;
     passing = pushCheck(checks, {
       id: "z-limit",
       pass: flex.z <= 0.95 * geom.d + 0.05,
       clause: "6.1.2.4(a)(v)",
-      detail: `z = ${fmt(flex.z, 1)} mm，0.95d = ${fmt(0.95 * geom.d, 1)} mm。`,
+      detail: `z = ${fmt(flex.z, 1)} mm; 0.95d = ${fmt(0.95 * geom.d, 1)} mm.`,
     }) && passing;
   }
 
@@ -954,7 +954,7 @@ export function designBeam(input) {
       id: "d-prime",
       pass: false,
       clause: "6.1.2.4(c)",
-      detail: "受壓鋼筋不在受壓區（d′ ≥ x），式 6.15 不適用。請加大截面或減小保護層。",
+      detail: "The compression reinforcement is not in the compression zone (d′ ≥ x), so equation 6.15 does not apply. Enlarge the section or reduce the cover.",
     });
   }
 
@@ -964,22 +964,22 @@ export function designBeam(input) {
       passing = pushCheck(checks, {
         id: "as-min",
         pass: asProv + 1e-6 >= limits.AsMin,
-        clause: "表 9.1",
-        detail: `As,min = ${fmt(limits.AsMin, 0)} mm²（αmin = ${fmt(limits.alpha, 3)}）。實配 ${fmt(asProv, 0)} mm²。`,
+        clause: "Table 9.1",
+        detail: `As,min = ${fmt(limits.AsMin, 0)} mm² (αmin = ${fmt(limits.alpha, 3)}). Provided ${fmt(asProv, 0)} mm².`,
       }) && passing;
     } else {
       passing = pushCheck(checks, {
         id: "as-min",
         pass: false,
-        clause: "表 9.1",
-        detail: "表 9.1 只列出 fy = 250 及 500 N/mm²。未能核定最小縱向鋼筋。",
+        clause: "Table 9.1",
+        detail: "Table 9.1 lists only fy = 250 and 500 N/mm². Minimum longitudinal reinforcement cannot be confirmed.",
       });
     }
     passing = pushCheck(checks, {
       id: "as-max",
       pass: flex.As <= limits.AsMax + 1e-6 && asProv <= limits.AsMax + 1e-6,
       clause: "9.2.1.3",
-      detail: `受拉鋼筋不得超過 4% × bh = ${fmt(limits.AsMax, 0)} mm²。需要 ${fmt(flex.As, 0)} mm²。`,
+      detail: `Tension reinforcement shall not exceed 4% × bh = ${fmt(limits.AsMax, 0)} mm². Required ${fmt(flex.As, 0)} mm².`,
     }) && passing;
   }
 
@@ -988,14 +988,14 @@ export function designBeam(input) {
     passing = pushCheck(checks, {
       id: "as-prime-min",
       pass: aspProv + 1e-6 >= Math.max(flex.AsPrime, limits.AsPrimeMin),
-      clause: "表 9.1",
-      detail: `受壓鋼筋按式 6.15 需要 ${fmt(flex.AsPrime, 0)} mm²，矩形樑簡化最小為 0.2% × bh = ${fmt(limits.AsPrimeMin, 0)} mm²。`,
+      clause: "Table 9.1",
+      detail: `Compression reinforcement required by equation 6.15 is ${fmt(flex.AsPrime, 0)} mm². The simplified minimum for a rectangular beam is 0.2% × bh = ${fmt(limits.AsPrimeMin, 0)} mm².`,
     }) && passing;
     passing = pushCheck(checks, {
       id: "as-prime-max",
       pass: flex.AsPrime <= limits.AsPrimeMax + 1e-6 && aspProv <= limits.AsPrimeMax + 1e-6,
       clause: "9.2.1.3",
-      detail: `受壓鋼筋不得超過 4% × bh = ${fmt(limits.AsPrimeMax, 0)} mm²。`,
+      detail: `Compression reinforcement shall not exceed 4% × bh = ${fmt(limits.AsPrimeMax, 0)} mm².`,
     }) && passing;
   }
 
@@ -1004,21 +1004,21 @@ export function designBeam(input) {
       id: "tension-fit",
       pass: false,
       clause: "8.2 / 9.2.1.4",
-      detail: "在淨距及最大間距限制下，未能排入所需受拉鋼筋。",
+      detail: "The required tension reinforcement cannot be arranged within the clear-distance and maximum-spacing limits.",
     });
   } else if (tension && tension.feasible) {
     passing = pushCheck(checks, {
       id: "tension-fit",
       pass: true,
       clause: "8.2 / 9.2.1.4",
-      detail: `${tension.text}，As = ${fmt(tension.area, 0)} mm²。${tension.clear == null ? "" : `水平淨距 ${fmt(tension.clear, 1)} mm（最小 ${fmt(tension.gapMin, 0)} mm，最大 ${fmt(sMax, 0)} mm）。`}`,
+      detail: `${tension.text}, As = ${fmt(tension.area, 0)} mm².${tension.clear == null ? "" : ` Horizontal clear distance ${fmt(tension.clear, 1)} mm (minimum ${fmt(tension.gapMin, 0)} mm, maximum ${fmt(sMax, 0)} mm).`}`,
     }) && passing;
     const lapLimit = 0.4 * data.b;
     if (tension.lapDiameterSum > lapLimit + 1e-6) {
       notes.push({
         id: "lap-tension",
         clause: "9.2.1.3",
-        text: `此層受拉鋼筋直徑之和 ${fmt(tension.lapDiameterSum, 0)} mm，超過闊度的 40%（${fmt(lapLimit, 0)} mm）。該層不可在同一截面搭接。`,
+        text: `The sum of the tension-bar diameters in this layer is ${fmt(tension.lapDiameterSum, 0)} mm, which exceeds 40% of the breadth (${fmt(lapLimit, 0)} mm). Bars in that layer shall not be lapped at the same section.`,
       });
     }
   }
@@ -1029,7 +1029,7 @@ export function designBeam(input) {
         id: "compression-fit",
         pass: false,
         clause: "8.2",
-        detail: "未能排入所需受壓鋼筋。",
+        detail: "The required compression reinforcement cannot be arranged.",
       });
     } else {
       passing = pushCheck(checks, {
@@ -1046,7 +1046,7 @@ export function designBeam(input) {
       id: "v-max",
       pass: shear.v <= shear.vmax + 1e-6,
       clause: "6.1.2.5(a)",
-      detail: `v = ${fmt(shear.v, 3)} N/mm²，上限 min(0.8√fcu, 7.0) = ${fmt(shear.vmax, 3)} N/mm²。超過上限時，增加箍筋不能補救。`,
+      detail: `v = ${fmt(shear.v, 3)} N/mm²; the limit min(0.8√fcu, 7.0) = ${fmt(shear.vmax, 3)} N/mm². Additional links cannot correct a shear stress above this limit.`,
     }) && passing;
   }
 
@@ -1054,21 +1054,21 @@ export function designBeam(input) {
     passing = pushCheck(checks, {
       id: "links",
       pass: false,
-      clause: "表 6.2 / 9.2.2",
-      detail: "在間距及肢距限制下，未能以 T10–T25 配出所需箍筋。",
+      clause: "Table 6.2 / 9.2.2",
+      detail: "The required links cannot be provided in T10–T25 within the spacing and leg-spacing limits.",
     });
   } else if (shear && shear.v <= shear.vmax + 1e-6) {
     passing = pushCheck(checks, {
       id: "links",
       pass: links.asvPerS + 1e-9 >= shear.asvPerS,
-      clause: "表 6.2 / 9.4",
-      detail: `${links.text}，Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm，需要 ${fmt(shear.asvPerS, 3)} mm²/mm。縱向間距上限 ${fmt(links.spacingLimit, 0)} mm。`,
+      clause: "Table 6.2 / 9.4",
+      detail: `${links.text}, Asv/s = ${fmt(links.asvPerS, 3)} mm²/mm; required ${fmt(shear.asvPerS, 3)} mm²/mm. Longitudinal spacing limit ${fmt(links.spacingLimit, 0)} mm.`,
     }) && passing;
   } else if (links) {
     notes.push({
       id: "links-ineffective",
       clause: "6.1.2.5(a)",
-      text: "剪應力已超過上限，下列箍筋不能使截面合格。",
+      text: "The shear stress is above the limit. The links below cannot make the section adequate.",
     });
   }
 
@@ -1078,29 +1078,29 @@ export function designBeam(input) {
     id: "cover-bar",
     pass: coverBar + 1e-6 >= mainDia && data.cover + 1e-6 >= data.hagg,
     clause: "4.2.4.1(b)(c)",
-    detail: `主筋表面保護層 c + φv = ${fmt(coverBar, 0)} mm，須不小於主筋直徑 ${mainDia} mm；名義保護層亦須不小於骨料粒徑 ${fmt(data.hagg, 0)} mm。`,
+    detail: `Cover to the surface of the main bar, c + φv = ${fmt(coverBar, 0)} mm, shall be not less than the main-bar diameter of ${mainDia} mm. Nominal cover shall also be not less than the aggregate size of ${fmt(data.hagg, 0)} mm.`,
   }) && passing;
 
   const cover = durabilityCover(data.exposure, data.fcu);
   if (cover.checked && cover.special) {
     notes.push({
       id: "exposure-5",
-      clause: "表 4.2",
-      text: "暴露情況 5 沒有通用保護層數值，須另按磨耗考慮。",
+      clause: "Table 4.2",
+      text: "Exposure condition 5 has no general cover value. Consider abrasion separately.",
     });
   } else if (cover.checked && cover.sufficientGrade === false) {
     passing = pushCheck(checks, {
       id: "cover-durability",
       pass: false,
-      clause: "表 4.2",
-      detail: `此 fcu 低於暴露情況 ${data.exposure} 的最低等級 C${cover.minGrade}。`,
+      clause: "Table 4.2",
+      detail: `This fcu is below the minimum grade C${cover.minGrade} for exposure condition ${data.exposure}.`,
     });
   } else if (cover.checked && cover.required != null) {
     passing = pushCheck(checks, {
       id: "cover-durability",
       pass: data.cover + 1e-6 >= cover.required,
-      clause: "表 4.2",
-      detail: `情況 ${data.exposure}、按 C${cover.gradeUsed}，樑的名義保護層須 ≥ ${cover.required} mm。現為 ${fmt(data.cover, 0)} mm。`,
+      clause: "Table 4.2",
+      detail: `Condition ${data.exposure}, grade C${cover.gradeUsed}: nominal cover to a beam shall be at least ${cover.required} mm. Provided ${fmt(data.cover, 0)} mm.`,
     }) && passing;
   }
 
@@ -1111,21 +1111,21 @@ export function designBeam(input) {
         id: "deep-beam",
         pass: false,
         clause: "5.2.1.1(a) / 6.1.2.1(a)",
-        detail: `跨度小於 ${factor} 倍總深度，應作為深樑。深樑不在第 6.1.2 條範圍，可參考第 6.9 條壓桿–拉桿（2024 年 4 月修訂）。`,
+        detail: `The span is less than ${factor} times the overall depth, so the member should be treated as a deep beam. Deep beams are outside clause 6.1.2. See clause 6.9, strut-and-tie (April 2024 amendment).`,
       });
     } else if (factor) {
       passing = pushCheck(checks, {
         id: "deep-beam",
         pass: true,
         clause: "5.2.1.1(a)",
-        detail: `l / h = ${fmt(data.span / data.h, 2)}，不屬深樑。`,
+        detail: `l / h = ${fmt(data.span / data.h, 2)}; not a deep beam.`,
       }) && passing;
     }
   } else {
     notes.push({
       id: "span",
       clause: "5.2.1.1(a)",
-      text: "未輸入跨度，未判斷深樑。",
+      text: "Span was not entered, so the deep-beam check was not made.",
     });
   }
 
@@ -1138,7 +1138,7 @@ export function designBeam(input) {
       id: "lateral",
       pass: data.restraint <= limit + 1e-6,
       clause: "6.1.2.1(d)",
-      detail: `側向約束淨距 ${fmt(data.restraint, 0)} mm，上限 ${fmt(limit, 0)} mm。`,
+      detail: `Clear distance between lateral restraints ${fmt(data.restraint, 0)} mm; limit ${fmt(limit, 0)} mm.`,
     }) && passing;
   }
 
@@ -1148,8 +1148,8 @@ export function designBeam(input) {
       id: "side-bars",
       clause: "9.2.1.2",
       text: sides.diameter
-        ? `h > 750 mm，每側建議 ${sides.perSide} 支 T${sides.diameter}，間距不超過 250 mm，分佈於由受拉面起計 2h/3。計算直徑下限 √(sb b / fy) = ${fmt(sides.minDiameter, 1)} mm。此鋼筋未計入 As。`
-        : "側面鋼筋所需直徑超過 T40。",
+        ? `h > 750 mm. Provide ${sides.perSide} no. T${sides.diameter} each side, at not more than 250 mm centres, over 2h/3 from the tension face. Calculated minimum diameter √(sb b / fy) = ${fmt(sides.minDiameter, 1)} mm. This reinforcement is not included in As.`
+        : "The required side-face bar diameter exceeds T40.",
     });
     if (sides.required && !sides.feasible) passing = false;
   }
@@ -1157,8 +1157,8 @@ export function designBeam(input) {
   if (data.fyv !== 250 && data.fyv !== 500) {
     notes.push({
       id: "fyv-grade",
-      clause: "表 3.3",
-      text: "表 3.3 的鋼筋等級為 250 及 500。箍筋公式仍按輸入的 fyv 計算。",
+      clause: "Table 3.3",
+      text: "Table 3.3 gives reinforcement grades of 250 and 500. The link formulae still use the fyv entered.",
     });
   }
 
@@ -1201,47 +1201,47 @@ function baseNotes() {
     {
       id: "scope",
       clause: "6.1.2",
-      text: "本版只做矩形截面受彎及受剪。翼緣樑、扭力、雙軸彎曲、軸力與彎矩共同作用、預力、壓桿–拉桿、撓度及裂縫寬度直接計算均未包括。",
+      text: "This version covers flexure and shear of a rectangular section only. Flanged beams, torsion, biaxial bending, combined axial force and moment, prestress, strut-and-tie, and direct calculation of deflection and crack width are not included.",
     },
     {
       id: "axial",
       clause: "6.1.2.4(a)",
-      text: "若設計軸力超過 0.1 fcu 乘截面面積，不可忽略軸力，本版公式不適用。",
+      text: "If the design axial force exceeds 0.1 fcu times the cross-sectional area, the axial force cannot be ignored and these formulae do not apply.",
     },
     {
       id: "fire",
       clause: "4.3",
-      text: "防火保護層未核對，須另按耐火要求檢查名義保護層。",
+      text: "Cover for fire resistance has not been checked. Check the nominal cover against the fire requirement separately.",
     },
     {
       id: "sls",
       clause: "7",
-      text: "撓度及裂縫寬度的直接計算未包括。受拉鋼筋最大淨距已按式 9.1 檢查。",
+      text: "Direct calculation of deflection and crack width is not included. The maximum clear spacing of tension bars has been checked with equation 9.1.",
     },
     {
       id: "ductility",
       clause: "9.1 / 9.9",
-      text: "不參與抗側力系統的構件可不符合第 9.9 條。若樑參與抗側力系統，臨界區另有最低 0.3%、受拉上限 2.5%、受壓不少於受拉一半，以及較密箍筋。本版不進行第 9.9 條設計。2023 年 6 月修訂允許箍筋一端 135°、另一端 90° 並沿縱筋交替（第 9.9.1.3(b) 條、圖 9.6a）。",
+      text: "A member that does not form part of the lateral-load resisting system need not comply with clause 9.9. Where a beam does form part of that system, critical regions have a minimum of 0.3%, a tension maximum of 2.5%, compression reinforcement not less than half the tension reinforcement, and closer links. This version does not design to clause 9.9. The June 2023 amendment allows one end of a link to be bent through 135° and the other through 90°, alternated along the bar (clause 9.9.1.3(b), Figure 9.6a).",
     },
     {
       id: "curtailment",
       clause: "6.1.2.5(c) / 9.2.1.6",
-      text: "vc 用實配受拉鋼筋，並假設該鋼筋在計算截面以外延伸至少 d，且錨固符合第 8 及 9 節。截斷及支座錨固未在本版核算。",
+      text: "vc uses the tension reinforcement provided, and assumes that reinforcement extends at least d beyond the section and is anchored to sections 8 and 9. Curtailment and anchorage at supports are not checked in this version.",
     },
     {
       id: "minor-links",
-      clause: "表 6.2 註 1",
-      text: "全樑 v < 0.5 vc 時，次要構件（例如過樑）可免箍筋。本計算按結構樑全長提供最少箍筋。",
+      clause: "Table 6.2 note 1",
+      text: "Where v < 0.5 vc throughout a beam, links may be omitted from a minor member (for example a lintel). This calculation provides minimum links over the full length of a structural beam.",
     },
     {
       id: "shear-near-support",
       clause: "6.1.2.5(g)–(i)",
-      text: "支座附近的剪力增強及「距支座面 d 處」的簡化算法未包括。請輸入該截面實際採用的設計剪力。",
+      text: "Shear enhancement near a support, and the simplification of taking the design shear at a distance d from the face of the support, are not included. Enter the design shear used at the section.",
     },
     {
       id: "bent-up",
       clause: "6.1.2.5(e)",
-      text: "彎起鋼筋未採用。箍筋可單獨提供表 6.2 所需的全部剪力鋼筋。",
+      text: "Bent-up bars are not used. Links alone may provide the whole of the shear reinforcement required by Table 6.2.",
     },
   ];
 }
@@ -1250,61 +1250,61 @@ function buildSteps(steps, data, geom, flex, shear, limits, tension, compression
   const add = (group, symbol, value, digits, unit, clause, detail) => {
     steps.push({ group, symbol, value, digits, unit, clause, detail });
   };
-  add("幾何", "d", geom.d, 1, "mm", "6.1.2", `h − c − φv − （受拉鋼筋組形心）。單層假設筋 T${data.tensionBar} 時，形心距受拉面 c + φv + φ/2。`);
+  add("Geometry", "d", geom.d, 1, "mm", "6.1.2", `h − c − φv − (centroid of the tension group). For one layer of assumed T${data.tensionBar} bars, the centroid is c + φv + φ/2 from the tension face.`);
   if (flex && flex.mode === "double") {
-    add("幾何", "d′", geom.dPrime, 1, "mm", "6.15", "由受壓面計至受壓鋼筋組形心。");
+    add("Geometry", "d′", geom.dPrime, 1, "mm", "6.15", "From the compression face to the centroid of the compression group.");
   }
   if (!flex || flex.K == null) return;
-  add("彎矩", "K", flex.K, 4, "", "式 6.7", `${fmt(data.M, 3)} × 10⁶ / (${fmt(data.fcu, 1)} × ${fmt(data.b, 0)} × ${fmt(geom.d, 1)}²)`);
-  add("彎矩", "K′", flex.kPrime, 4, "", flex.redistribution && flex.redistribution.exceeds ? "式 6.9" : "式 6.8", flex.redistribution && flex.redistribution.exceeds ? `βb = ${fmt(flex.redistribution.betaB, 3)}` : "調幅不超過 10%");
-  add("彎矩", "z", flex.z, 1, "mm", flex.mode === "double" ? "式 6.13" : "式 6.10", `不大於 0.95d = ${fmt(0.95 * geom.d, 1)} mm${flex.zCapped ? "（已封頂）" : ""}`);
-  add("彎矩", "x", flex.x, 1, "mm", flex.mode === "double" ? "式 6.14" : "式 6.11", `(d − z) / ${fmt(flex.sDivisor, 2)}；限值 ${fmt(flex.xLimit, 1)} mm`);
+  add("Flexure", "K", flex.K, 4, "", "Eq. 6.7", `${fmt(data.M, 3)} × 10⁶ / (${fmt(data.fcu, 1)} × ${fmt(data.b, 0)} × ${fmt(geom.d, 1)}²)`);
+  add("Flexure", "K′", flex.kPrime, 4, "", flex.redistribution && flex.redistribution.exceeds ? "Eq. 6.9" : "Eq. 6.8", flex.redistribution && flex.redistribution.exceeds ? `βb = ${fmt(flex.redistribution.betaB, 3)}` : "Redistribution not exceeding 10%");
+  add("Flexure", "z", flex.z, 1, "mm", flex.mode === "double" ? "Eq. 6.13" : "Eq. 6.10", `not greater than 0.95d = ${fmt(0.95 * geom.d, 1)} mm${flex.zCapped ? " (capped)" : ""}`);
+  add("Flexure", "x", flex.x, 1, "mm", flex.mode === "double" ? "Eq. 6.14" : "Eq. 6.11", `(d − z) / ${fmt(flex.sDivisor, 2)}; limit ${fmt(flex.xLimit, 1)} mm`);
   if (flex.As != null) {
-    add("彎矩", "As", flex.As, 0, "mm²", "式 6.12", `M / (0.87 fy z)，0.87 fy = ${fmt(flex.fyd, 1)} N/mm²`);
+    add("Flexure", "As", flex.As, 0, "mm²", "Eq. 6.12", `M / (0.87 fy z); 0.87 fy = ${fmt(flex.fyd, 1)} N/mm²`);
   }
   if (flex.mode === "double" && flex.AsPrime != null) {
-    add("彎矩", "εcu", flex.epsilonCu, 5, "", "圖 3.8 註 3", data.fcu <= 60 ? "fcu ≤ 60，εcu = 0.0035" : "fcu > 60，εcu = 0.0035 − 0.00006√(fcu − 60)");
-    add("彎矩", "fs′", flex.fsPrime, 1, "N/mm²", "圖 3.9", flex.compressionYields
-      ? `d′/x = ${fmt(geom.dPrime / flex.x, 3)} ≤ ${fmt(flex.yieldLimit, 3)}，取 0.87 fy`
-      : `d′/x = ${fmt(geom.dPrime / flex.x, 3)} > ${fmt(flex.yieldLimit, 3)}，fs′ = Es εs′ = ${fmt(flex.fsPrime, 1)}`);
-    add("彎矩", "As′", flex.AsPrime, 0, "mm²", "式 6.15", flex.compressionYields
+    add("Flexure", "εcu", flex.epsilonCu, 5, "", "Figure 3.8 note 3", data.fcu <= 60 ? "fcu ≤ 60, εcu = 0.0035" : "fcu > 60, εcu = 0.0035 − 0.00006√(fcu − 60)");
+    add("Flexure", "fs′", flex.fsPrime, 1, "N/mm²", "Figure 3.9", flex.compressionYields
+      ? `d′/x = ${fmt(geom.dPrime / flex.x, 3)} ≤ ${fmt(flex.yieldLimit, 3)}, taken as 0.87 fy`
+      : `d′/x = ${fmt(geom.dPrime / flex.x, 3)} > ${fmt(flex.yieldLimit, 3)}, fs′ = Es εs′ = ${fmt(flex.fsPrime, 1)}`);
+    add("Flexure", "As′", flex.AsPrime, 0, "mm²", "Eq. 6.15", flex.compressionYields
       ? "(K − K′) fcu b d² / (0.87 fy (d − d′))"
-      : "(K − K′) fcu b d² / (fs′ (d − d′))；受拉鋼筋仍以 0.87 fy 平衡該壓力");
+      : "(K − K′) fcu b d² / (fs′ (d − d′)); the tension reinforcement still balances that force at 0.87 fy");
   }
   if (limits.applicable) {
-    add("配筋限值", "As,min", limits.AsMin, 0, "mm²", "表 9.1", `${data.fy === 250 ? "0.24" : "0.13"}% × αmin × bh，αmin = max(1, 40 fcu^(2/3) / fy) = ${fmt(limits.alpha, 3)}`);
-    add("配筋限值", "As,max", limits.AsMax, 0, "mm²", "9.2.1.3", "4% × bh");
+    add("Reinforcement limits", "As,min", limits.AsMin, 0, "mm²", "Table 9.1", `${data.fy === 250 ? "0.24" : "0.13"}% × αmin × bh; αmin = max(1, 40 fcu^(2/3) / fy) = ${fmt(limits.alpha, 3)}`);
+    add("Reinforcement limits", "As,max", limits.AsMax, 0, "mm²", "9.2.1.3", "4% × bh");
   }
-  add("裂縫間距", "s,max", sMax, 0, "mm", "式 9.1", `min(70000 βb / fy, 300)。βb = ${fmt((flex.redistribution && flex.redistribution.spacingBeta) || 1, 3)}`);
+  add("Crack spacing", "s,max", sMax, 0, "mm", "Eq. 9.1", `min(70000 βb / fy, 300). βb = ${fmt((flex.redistribution && flex.redistribution.spacingBeta) || 1, 3)}`);
   if (!shear) return;
-  add("剪力", "v", shear.v, 3, "N/mm²", "式 6.19", `${fmt(data.V, 2)} × 10³ / (${fmt(data.b, 0)} × ${fmt(geom.d, 1)})`);
-  add("剪力", "vc", shear.vc, 3, "N/mm²", "表 6.3", shearClause(shear));
-  add("剪力", "vmax", shear.vmax, 3, "N/mm²", "6.1.2.5(a)", `min(0.8√fcu, 7.0) = min(${fmt(0.8 * Math.sqrt(data.fcu), 3)}, 7)`);
-  add("剪力", "vr", shear.vr, 3, "N/mm²", "表 6.2 註 2", data.fcu <= 40 ? "fcu ≤ 40，vr = 0.4" : `0.4 (fcu/40)^(2/3)，fcu 不大於 80`);
-  add("剪力", "Asv/s", shear.asvPerS, 3, "mm²/mm", shear.region === "design" ? "表 6.2" : "表 6.2 / 式 9.4", shear.region === "design"
-    ? `bv (v − vc) / (0.87 fyv) = ${fmt(shear.asvPerS, 3)}，大於最少箍筋 ${fmt(shear.asvPerSMin, 3)}`
-    : `最少箍筋 vr bv / (0.87 fyv) = ${fmt(shear.asvPerSMin, 3)}（v 未超過 vc + vr）`);
+  add("Shear", "v", shear.v, 3, "N/mm²", "Eq. 6.19", `${fmt(data.V, 2)} × 10³ / (${fmt(data.b, 0)} × ${fmt(geom.d, 1)})`);
+  add("Shear", "vc", shear.vc, 3, "N/mm²", "Table 6.3", shearClause(shear));
+  add("Shear", "vmax", shear.vmax, 3, "N/mm²", "6.1.2.5(a)", `min(0.8√fcu, 7.0) = min(${fmt(0.8 * Math.sqrt(data.fcu), 3)}, 7)`);
+  add("Shear", "vr", shear.vr, 3, "N/mm²", "Table 6.2 note 2", data.fcu <= 40 ? "fcu ≤ 40, vr = 0.4" : "0.4 (fcu/40)^(2/3), with fcu not greater than 80");
+  add("Shear", "Asv/s", shear.asvPerS, 3, "mm²/mm", shear.region === "design" ? "Table 6.2" : "Table 6.2 / eq. 9.4", shear.region === "design"
+    ? `bv (v − vc) / (0.87 fyv) = ${fmt(shear.asvPerS, 3)}, greater than the minimum links ${fmt(shear.asvPerSMin, 3)}`
+    : `Minimum links vr bv / (0.87 fyv) = ${fmt(shear.asvPerSMin, 3)} (v does not exceed vc + vr)`);
   if (tension && tension.feasible) {
-    add("建議", "受拉", tension.area, 0, "mm²", "8.2 / 9.2.1.4", tension.text);
+    add("Provided", "Tension", tension.area, 0, "mm²", "8.2 / 9.2.1.4", tension.text);
   }
   if (compression && compression.feasible) {
-    add("建議", "受壓", compression.area, 0, "mm²", "式 6.15 / 表 9.1", compression.text);
+    add("Provided", "Compression", compression.area, 0, "mm²", "Eq. 6.15 / Table 9.1", compression.text);
   }
   if (links && links.feasible) {
-    add("建議", "箍筋", links.asvPerS, 3, "mm²/mm", "6.1.2.5(d) / 9.2.2", `${links.text}。間距取不大於守則上限的 25 mm 倍數，不是構造慣用間距。`);
+    add("Provided", "Links", links.asvPerS, 3, "mm²/mm", "6.1.2.5(d) / 9.2.2", `${links.text}. Spacing is the largest 25 mm multiple not exceeding the code limit, not a conventional detailing spacing.`);
   }
 }
 
 function shearClause(shear) {
   const c = shear.concrete;
   const parts = [
-    `100As/(bv d) = ${fmt(c.ratio, 3)}，採用 ${fmt(c.ratioUsed, 3)}`,
-    `(400/d)^(1/4) = ${fmt(c.sizeRaw, 3)}，採用 ${fmt(c.size, 3)}`,
+    `100As/(bv d) = ${fmt(c.ratio, 3)}, using ${fmt(c.ratioUsed, 3)}`,
+    `(400/d)^(1/4) = ${fmt(c.sizeRaw, 3)}, using ${fmt(c.size, 3)}`,
     `γm = 1.25`,
   ];
-  if (c.fcuFactor !== 1) parts.push(`(fcu/25)^(1/3) = ${fmt(c.fcuFactor, 3)}，fcu 採用 ${fmt(c.fcuUsed, 0)}`);
-  else parts.push("fcu ≤ 25，表 6.3 註 3 不折減表列 vc");
-  return parts.join("；");
+  if (c.fcuFactor !== 1) parts.push(`(fcu/25)^(1/3) = ${fmt(c.fcuFactor, 3)}, using fcu = ${fmt(c.fcuUsed, 0)}`);
+  else parts.push("fcu ≤ 25; Table 6.3 note 3 does not reduce the tabulated vc");
+  return parts.join("; ");
 }
 
 function fmt(value, digits) {
