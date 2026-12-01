@@ -364,6 +364,7 @@ h1 {
 
 .tag.pass { color: var(--pass); background: var(--pass-soft); }
 .tag.fail { color: var(--fail); background: var(--fail-soft); }
+.tag.warn { color: var(--warn); background: var(--warn-soft); }
 
 .check p, .step p, .notes li {
   margin: 2px 0 0;

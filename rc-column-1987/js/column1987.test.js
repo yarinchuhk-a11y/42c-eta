@@ -113,6 +113,60 @@ test("a short column with a working moment passes the elastic stresses and the 1
   assert.notEqual(result.concrete.pcc, 35);
 });
 
+test("a long column with Table 3.9 coefficient 0 does not pass as a short column", () => {
+  const common = {
+    b: 300,
+    h: 300,
+    cover: 40,
+    linkDia: 8,
+    concreteGrade: 30,
+    steelGrade: 460,
+    linkGrade: 250,
+    N: 0,
+    Mx: 5,
+    My: 0,
+    ends: "fixed-fixed",
+    factor: 0.75,
+    method: "elastic",
+    provided: { diameter: 20, count: 4, linkDiameter: 8, linkSpacing: 200 },
+  };
+  const slender = designColumn({ ...common, storey: 22800 });
+  assert.equal(slender.reduction.coefficient, 0);
+  assert.equal(slender.ok, false);
+  const moment = slender.checks.filter((check) => check.clause === "3.3.2(3)");
+  assert.ok(moment.some((check) => check.pass === false && /coefficient is 0/.test(check.detail)));
+  assert.ok(!moment.some((check) => /N\/1\.000/.test(check.detail)));
+  const short = designColumn({ ...common, storey: 3000 });
+  assert.equal(short.ok, true, short.checks.filter((check) => !check.pass).map((check) => check.detail).join(" "));
+});
+
+test("clause 3.3.2(4) compares face steel with the required tension area", () => {
+  const result = designColumn({
+    b: 400,
+    h: 400,
+    cover: 40,
+    linkDia: 8,
+    concreteGrade: 30,
+    steelGrade: 460,
+    linkGrade: 250,
+    N: 10,
+    Mx: 80,
+    My: 80,
+    storey: 3000,
+    ends: "fixed-fixed",
+    factor: 0.75,
+    method: "load-factor",
+    provided: { diameter: 20, count: 4, linkDiameter: 8, linkSpacing: 200 },
+  });
+  const check = result.checks.find((item) => item.clause === "3.3.2(4)");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /628 mm² against 1171 mm² of tension steel/);
+  assert.match(result.notes.find((note) => note.clause === "3.3.2(4)").text, /does not state how to combine/);
+  const face = 2 * barArea(20);
+  assert.ok(face + 1 >= 1171 / 2);
+  assert.ok(face + 1 < 1171);
+});
+
 test("the cracked solver agrees with the uncracked stresses when the section is uncracked", () => {
   const bars = placeBars(4, 400, 400, 40, 8, 25);
   const direct = elasticColumnStresses({ breadth: 400, depth: 400, bars, axial: 800e3, momentX: 20e6, momentY: 10e6 });

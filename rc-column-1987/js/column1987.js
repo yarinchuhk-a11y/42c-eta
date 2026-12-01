@@ -299,34 +299,51 @@ export function designColumn(raw) {
     detail: `Links are ${linkDiameter} mm at ${linkSpacing} mm. The diameter must be at least 5 mm and one-quarter of the largest bar. The pitch must not exceed the least side, 12 bar diameters or 300 mm.`,
     pass: linkDiameter + 1e-6 >= 5 && linkDiameter + 1e-6 >= arrangement.diameter / 4 && linkSpacing <= Math.min(least, 12 * arrangement.diameter, 300) + 1e-6,
   });
-  const divisor = reduction.coefficient > 0 ? reduction.coefficient : 1;
-  const stresses = elasticColumnStresses({
-    breadth: input.b,
-    depth: input.h,
-    bars: arrangement.bars,
-    axial: axial / divisor,
-    momentX: momentX / divisor,
-    momentY: momentY / divisor,
-  });
+  const coefficient = reduction.coefficient;
+  let stresses = null;
   const momentApplied = momentX > 0 || momentY > 0;
   if (momentApplied) {
-    checks.push({
-      clause: "3.3.2(3)",
-      detail: stresses.solved
-        ? `Elastic stresses under the short-column actions N/${divisor.toFixed(3)} and M/${divisor.toFixed(3)} are concrete ${stresses.concrete.toFixed(2)} N/mm², compression steel ${stresses.steelCompression.toFixed(1)} N/mm² and tension steel ${stresses.steelTension.toFixed(1)} N/mm².`
-        : "The cracked elastic stress distribution did not converge.",
-      pass: Boolean(stresses.solved) && stresses.concrete <= concrete.pcb + 0.05 && stresses.steelCompression <= steel.psc + 0.05 && stresses.steelTension <= steel.pst + 0.05,
-    });
-    checks.push({
-      clause: "3.3.2(3)",
-      detail: "When the elastic theory is used, the axial load must also stay within the load permissible for an axially loaded column.",
-      pass: axial <= allowableAxial + 1,
-    });
+    if (!(coefficient > 0)) {
+      checks.push({
+        clause: "3.3.2(3)",
+        detail: coefficient == null
+          ? "The ratio of effective length to the least side is above 57. Table 3.9 gives no coefficient, so the moment is not checked as a short-column moment."
+          : "The Table 3.9 coefficient is 0. A non-zero moment has no permissible value on this long column, and the section is not assessed as a short column.",
+        pass: false,
+      });
+    } else {
+      stresses = elasticColumnStresses({
+        breadth: input.b,
+        depth: input.h,
+        bars: arrangement.bars,
+        axial: axial / coefficient,
+        momentX: momentX / coefficient,
+        momentY: momentY / coefficient,
+      });
+      checks.push({
+        clause: "3.3.2(3)",
+        detail: stresses.solved
+          ? `Elastic stresses under the short-column actions N/${coefficient.toFixed(3)} and M/${coefficient.toFixed(3)} are concrete ${stresses.concrete.toFixed(2)} N/mm², compression steel ${stresses.steelCompression.toFixed(1)} N/mm² and tension steel ${stresses.steelTension.toFixed(1)} N/mm².`
+          : "The cracked elastic stress distribution did not converge.",
+        pass: Boolean(stresses.solved) && stresses.concrete <= concrete.pcb + 0.05 && stresses.steelCompression <= steel.psc + 0.05 && stresses.steelTension <= steel.pst + 0.05,
+      });
+      checks.push({
+        clause: "3.3.2(3)",
+        detail: "When the elastic theory is used, the axial load must also stay within the load permissible for an axially loaded column.",
+        pass: axial <= allowableAxial + 1,
+      });
+    }
   }
   if (input.method === "load-factor" && momentApplied) {
-    const loadFactor = assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, momentX, momentY, coefficient: reduction.coefficient ?? 0 });
+    const loadFactor = assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, momentX, momentY, coefficient: coefficient ?? 0 });
     checks.push(loadFactor.check);
     notes.push(...loadFactor.notes);
+    if (hasBarsOffTheCorners(arrangement.bars)) {
+      notes.push({
+        clause: "3.3.2(4)",
+        text: "Equations (3) to (5) assume symmetrical reinforcement in the two faces parallel to the axis of bending. Intermediate side bars are not given a separate force in this check.",
+      });
+    }
   }
   if (input.wind) notes.push({ clause: "3.1.6", text: "Permissible stresses include the 25% wind increase, with reinforcement limited to 250 N/mm²." });
   notes.push({ clause: "7", text: "Design to BS 8110 or BS 5400 under Clause 7 is not included." });
@@ -394,8 +411,30 @@ function columnWorks(input, arrangement, concrete, steel, coefficient) {
     && stresses.steelTension <= steel.pst + 0.05;
 }
 
+function steelOnFace(bars, coord) {
+  const target = Math.max(...bars.map((bar) => bar[coord]));
+  return bars.filter((bar) => Math.abs(bar[coord] - target) <= 1).reduce((sum, bar) => sum + bar.area, 0);
+}
+
+function hasBarsOffTheCorners(bars) {
+  if (bars.length < 5) return false;
+  const maxX = Math.max(...bars.map((bar) => Math.abs(bar.x)));
+  const maxY = Math.max(...bars.map((bar) => Math.abs(bar.y)));
+  return bars.some((bar) => Math.abs(Math.abs(bar.x) - maxX) > 1 || Math.abs(Math.abs(bar.y) - maxY) > 1);
+}
+
 function assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, momentX, momentY, coefficient }) {
   const notes = [];
+  if (!(coefficient > 0)) {
+    return {
+      check: {
+        clause: "3.3.2(4)",
+        detail: "The Table 3.9 coefficient is 0, so the load-factor permissible combination of axial load and moment is zero.",
+        pass: false,
+      },
+      notes,
+    };
+  }
   const coverLine = input.cover + (input.provided?.linkDiameter || input.linkDia) + arrangement.diameter / 2;
   const d1 = input.h - coverLine;
   const d2 = coverLine;
@@ -429,23 +468,45 @@ function assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, mome
   const py = aboutY.enhanced == null ? aboutY.tension : aboutY.enhanced;
   const combined = biaxialCapacity(px, py, p0) * coefficient;
   let pass = axial <= combined + 1;
-  if (combined < 0.1 * p0 * coefficient) {
-    const flexureX = designElasticFlexure({
-      b: input.b, d: d1, d2, moment: momentX, pcb: concrete.pcb, pst: steel.pst, psc: steel.psc, compressionCapArea: input.b * input.h,
-    });
-    const flexureY = designElasticFlexure({
-      b: input.h, d: input.b - coverLine, d2: coverLine, moment: momentY, pcb: concrete.pcb, pst: steel.pst, psc: steel.psc, compressionCapArea: input.b * input.h,
-    });
-    const half = arrangement.bars.reduce((sum, bar) => sum + bar.area, 0) / 2;
-    pass = (momentX <= 0 || (flexureX.ok && half + 1 >= (flexureX.Ast ?? 0) / 2))
-      && (momentY <= 0 || (flexureY.ok && half + 1 >= (flexureY.Ast ?? 0) / 2));
-    notes.push({ clause: "3.3.2(4)", text: "The biaxial permissible load is below 10% of P0, so the section is judged by flexure about each axis." });
-  }
   const tensionGoverned = aboutX.enhanced == null || aboutY.enhanced == null;
+  let detail = `Load-factor permissible axial load for the two eccentricities is ${(combined / 1e3).toFixed(1)} kN after the slenderness coefficient. X is ${aboutX.x.toFixed(3)}.${tensionGoverned ? " An eccentricity beyond eb uses the tension-controlled expression." : ""}`;
+  if (combined < 0.1 * p0 * coefficient) {
+    const flexureX = momentX > 0 ? designElasticFlexure({
+      b: input.b, d: d1, d2, moment: momentX, pcb: concrete.pcb, pst: steel.pst, psc: steel.psc, compressionCapArea: input.b * input.h,
+    }) : null;
+    const flexureY = momentY > 0 ? designElasticFlexure({
+      b: input.h, d: input.b - coverLine, d2: coverLine, moment: momentY, pcb: concrete.pcb, pst: steel.pst, psc: steel.psc, compressionCapArea: input.b * input.h,
+    }) : null;
+    const faceX = steelOnFace(arrangement.bars, "y");
+    const faceY = steelOnFace(arrangement.bars, "x");
+    const axisOk = (moment, flexure, face) => {
+      if (!(moment > 0)) return true;
+      if (!flexure?.ok || flexure.Ast == null) return false;
+      return face + 1 >= flexure.Ast && face + 1 >= (flexure.Asc || 0);
+    };
+    pass = axisOk(momentX, flexureX, faceX) && axisOk(momentY, flexureY, faceY);
+    const describe = (name, flexure, face) => {
+      const required = flexure?.Ast == null || flexure.ok === false
+        ? "more tension steel than this section can provide at the permissible stresses"
+        : `${Math.round(flexure.Ast)} mm² of tension steel`;
+      const compression = flexure?.Asc > 0 ? ` and ${Math.round(flexure.Asc)} mm² of compression steel in the opposite face` : "";
+      return `${name} the face has ${Math.round(face)} mm² against ${required}${compression}`;
+    };
+    const parts = [];
+    if (momentX > 0) parts.push(describe("for Mx", flexureX, faceX));
+    if (momentY > 0) parts.push(describe("for My", flexureY, faceY));
+    detail = `The biaxial permissible load is below 10% of P0, so the section is judged by flexure only. ${parts.join("; ")}.`;
+    notes.push({
+      clause: "3.3.2(4)",
+      text: momentX > 0 && momentY > 0
+        ? "The biaxial permissible load is below 10% of P0, so the member is designed for flexure only. The Code does not state how to combine the two flexure moments, so each axis is checked on its own."
+        : "The biaxial permissible load is below 10% of P0, so the member is designed for flexure only.",
+    });
+  }
   return {
     check: {
       clause: "3.3.2(4)",
-      detail: `Load-factor permissible axial load for the two eccentricities is ${(combined / 1e3).toFixed(1)} kN after the slenderness coefficient. X is ${aboutX.x.toFixed(3)}.${tensionGoverned ? " An eccentricity beyond eb uses the tension-controlled expression." : ""}`,
+      detail,
       pass,
     },
     notes,

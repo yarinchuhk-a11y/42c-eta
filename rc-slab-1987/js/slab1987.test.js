@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { selfWeightKnM2 } from "../../rc-beam-1987/js/cop1987.js";
 import {
   concentratedEffectiveWidth,
   designSlab,
@@ -85,7 +86,191 @@ test("an interior flat-slab panel reports the empirical moment", () => {
     finish: 1,
     imposed: 2.5,
     series: true,
+    columnShear: 180,
+    columnMoment: 0,
+    perimeter: 2800,
+    perimeterSide: 700,
   });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, result.checks.filter((check) => check.pass !== true).map((check) => check.detail).join(" "));
   assert.ok(result.steps.some((step) => step.symbol === "M0" && step.clause === "3.7.13"));
+  assert.equal(portionPercent(result), 46);
+});
+
+function slabBase(extra) {
+  return {
+    h: 200,
+    cover: 20,
+    bar: 12,
+    span: 6000,
+    ly: 6000,
+    head: 1200,
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 2.5,
+    series: true,
+    columnShear: 180,
+    columnMoment: 0,
+    perimeter: 2800,
+    perimeterSide: 700,
+    ...extra,
+  };
+}
+
+function portionPercent(result) {
+  const step = result.steps.find((item) => item.symbol === "M0");
+  const match = step.detail.match(/takes (\d+)%/);
+  return Number(match[1]);
+}
+
+test("an interior two-way panel uses the entered Lx and designs the long-span negative steel", () => {
+  const result = designSlab({
+    kind: "two-restrained",
+    panel: "interior",
+    h: 150,
+    cover: 20,
+    bar: 12,
+    span: 4000,
+    ly: 6000,
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 2.5,
+    shear: 20,
+  });
+  const w = selfWeightKnM2(150) + 1 + 2.5;
+  const shortNegative = 0.059 * w * 16;
+  const longNegative = 0.033 * w * 16;
+  assert.equal(result.input.lx, 4000);
+  const mx = result.steps.find((step) => step.symbol === "Mx");
+  assert.ok(Math.abs(mx.value - shortNegative) < 1e-6);
+  assert.match(mx.detail, /Ly\/Lx = 1\.500/);
+  const action = result.actions.find((item) => item.direction === "long" && item.sign === "negative");
+  assert.ok(action);
+  assert.equal(action.governing, undefined);
+  assert.ok(Math.abs(action.moment - longNegative) < 1e-6);
+  assert.ok(action.area > 0);
+  assert.ok(result.notes.some((note) => /Long-span negative reinforcement/.test(note.text)));
+  assert.ok(result.steps.some((step) => step.symbol === "Myn" && Math.abs(step.value - longNegative) < 1e-6));
+});
+
+test("exterior flat-slab stations use Table 3.13, and a drops value of no is not treated as yes", () => {
+  const columnPositive = designSlab(slabBase({
+    kind: "flat",
+    panel: "exterior",
+    station: "positive",
+    edgeSupport: "column",
+    strip: "column",
+    drops: false,
+  }));
+  const wallPositive = designSlab(slabBase({
+    kind: "flat",
+    panel: "exterior",
+    station: "positive",
+    edgeSupport: "wall",
+    strip: "column",
+    drops: false,
+  }));
+  const interiorNegative = designSlab(slabBase({
+    kind: "flat",
+    panel: "exterior",
+    station: "interior-negative",
+    edgeSupport: "column",
+    strip: "column",
+    drops: false,
+  }));
+  const exteriorNegative = designSlab(slabBase({
+    kind: "flat",
+    panel: "exterior",
+    station: "exterior-negative",
+    edgeSupport: "column",
+    strip: "column",
+    drops: false,
+  }));
+  const wallMiddle = designSlab(slabBase({
+    kind: "flat",
+    panel: "exterior",
+    station: "exterior-negative",
+    edgeSupport: "wall",
+    strip: "middle",
+    drops: false,
+  }));
+  assert.equal(portionPercent(columnPositive), 28);
+  assert.equal(columnPositive.face, "bottom");
+  assert.equal(portionPercent(wallPositive), 40);
+  assert.equal(portionPercent(interiorNegative), 46);
+  assert.equal(interiorNegative.face, "top");
+  assert.equal(portionPercent(exteriorNegative), 41);
+  assert.equal(portionPercent(wallMiddle), 6);
+  const plain = designSlab(slabBase({ kind: "flat", panel: "interior", face: "top", strip: "column", drops: "no" }));
+  const dropped = designSlab(slabBase({ kind: "flat", panel: "interior", face: "top", strip: "column", drops: "yes" }));
+  assert.equal(portionPercent(plain), 46);
+  assert.equal(portionPercent(dropped), 50);
+  assert.match(plain.checks.find((check) => check.clause === "3.7.5").detail, /167 mm/);
+  assert.match(dropped.checks.find((check) => check.clause === "3.7.5").detail, /150 mm/);
+});
+
+test("clause 3.7.6 is not a pass when the column shear or perimeter is omitted", () => {
+  const skipped = designSlab(slabBase({
+    kind: "flat",
+    panel: "interior",
+    face: "top",
+    strip: "column",
+    drops: false,
+    columnShear: 0,
+    perimeter: 0,
+  }));
+  const check = skipped.checks.find((item) => item.clause === "3.7.6");
+  assert.equal(check.state, "unchecked");
+  assert.notEqual(check.pass, true);
+  assert.match(check.detail, /Not checked/);
+  assert.equal(skipped.ok, false);
+  const entered = designSlab(slabBase({
+    kind: "flat",
+    panel: "interior",
+    face: "top",
+    strip: "column",
+    drops: false,
+    columnShear: 180,
+    perimeter: 2800,
+  }));
+  const done = entered.checks.find((item) => item.clause === "3.7.6");
+  assert.notEqual(done.state, "unchecked");
+  assert.match(done.detail, /Nominal shear stress/);
+});
+
+test("a continuous one-way slab does not treat a blank shear as half the span load", () => {
+  const common = {
+    kind: "one",
+    place: "end-support",
+    h: 200,
+    cover: 20,
+    bar: 12,
+    span: 5000,
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 2.5,
+  };
+  const blank = designSlab({ ...common, shear: 0 });
+  const check = blank.checks.find((item) => item.clause === "3.2.7");
+  assert.equal(check.state, "unchecked");
+  assert.notEqual(check.pass, true);
+  assert.match(check.detail, /Not checked/);
+  assert.match(check.detail, /not used/);
+  assert.equal(blank.shear, null);
+  assert.equal(blank.ok, false);
+  assert.equal(blank.checks.some((item) => item.pass === false), false);
+  const stiffness = blank.checks.find((item) => item.clause === "3.1.9(1)");
+  assert.match(stiffness.detail, /allows 31\.50/);
+  assert.equal(stiffness.pass, true);
+  const entered = designSlab({ ...common, shear: 40 });
+  const stress = entered.checks.find((item) => String(item.clause).startsWith("3.2.7"));
+  assert.notEqual(stress.state, "unchecked");
+  assert.match(stress.detail, /Shear stress/);
+  const d = 200 - 20 - 12 / 2;
+  const implied = entered.shear.v * 1000 * d / 1e3;
+  assert.ok(Math.abs(implied - 40) < 1e-6, `shear used ${implied} kN`);
+  const w = selfWeightKnM2(200) + 1 + 2.5;
+  assert.ok(Math.abs(implied - (w * 5) / 2) > 1);
 });

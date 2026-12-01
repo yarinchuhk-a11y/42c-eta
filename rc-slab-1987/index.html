@@ -87,8 +87,9 @@
             <option value="three-edges">Three edges discontinuous</option>
             <option value="four-edges">Four edges discontinuous</option>
           </select></label>
-          <label class="field wide"><span>Working shear</span><span class="control"><input name="shear" inputmode="decimal" value="0" placeholder="Blank uses wL/2 per metre"><small>kN/m</small></span></label>
+          <label class="field wide"><span>Working shear</span><span class="control"><input name="shear" inputmode="decimal" value="0" placeholder="Required for a continuous span"><small>kN/m</small></span></label>
         </div>
+        <p class="lede">A continuous one-way span needs a design shear. Table 3.5 gives moments only, and a blank value is not taken as half the load on the span. A simply-supported span uses that half-load from equilibrium, and a cantilever uses the full load, only when the shear is left blank.</p>
         <details class="details">
           <summary>Concentrated load, flat slab and ribs</summary>
           <div class="grid">
@@ -106,7 +107,28 @@
             </select></label>
             <label class="field" data-show="flat"><span>Drops</span><select name="drops"><option value="no" selected>No</option><option value="yes">Yes</option></select></label>
             <label class="field" data-show="flat"><span>Strip</span><select name="strip"><option value="column" selected>Column strip</option><option value="middle">Middle strip</option></select></label>
-            <label class="field" data-show="flat"><span>Moment</span><select name="face"><option value="top" selected>Negative</option><option value="bottom">Positive</option></select></label>
+            <label class="field" data-show="flat" data-flat="interior"><span>Moment</span><select name="face"><option value="top" selected>Negative</option><option value="bottom">Positive</option></select></label>
+            <label class="field" data-show="flat" data-flat="exterior"><span>Table 3.13 station</span><select name="station">
+              <option value="exterior-negative" selected>Exterior negative</option>
+              <option value="positive">Positive</option>
+              <option value="interior-negative">Interior negative</option>
+            </select></label>
+            <label class="field" data-show="flat" data-flat="exterior"><span>Edge support</span><select name="edgeSupport">
+              <option value="column" selected>Column</option>
+              <option value="wall">Wall</option>
+            </select></label>
+            <label class="field" data-show="flat"><span>Column shear <i class="sym">V</i></span><span class="control"><input name="columnShear" inputmode="decimal" value="0" placeholder="Required for cl. 3.7.6"><small>kN</small></span></label>
+            <label class="field" data-show="flat"><span>Moment at column <i class="sym">M</i></span><span class="control"><input name="columnMoment" inputmode="decimal" value="0"><small>kNm</small></span></label>
+            <label class="field" data-show="flat"><span>Shear perimeter <i class="sym">bp</i></span><span class="control"><input name="perimeter" inputmode="decimal" value="0"><small>mm</small></span></label>
+            <label class="field" data-show="flat"><span>Perimeter side <i class="sym">c</i></span><span class="control"><input name="perimeterSide" inputmode="decimal" value="0" placeholder="Blank uses bp/4"><small>mm</small></span></label>
+            <label class="field" data-show="flat"><span>Column position</span><select name="columnEdge">
+              <option value="no" selected>Internal</option>
+              <option value="yes">Edge or corner</option>
+            </select></label>
+            <label class="field" data-show="flat"><span>Equal edge spans</span><select name="equalSpans">
+              <option value="no" selected>No, use 1.25 + 1.5M/(Vc)</option>
+              <option value="yes">Yes, clause 3.7.6 allows 1.4</option>
+            </select></label>
             <label class="field" data-show="ribbed"><span>Rib breadth</span><span class="control"><input name="b" inputmode="decimal" value="125"><small>mm</small></span></label>
             <label class="field" data-show="ribbed"><span>Rib spacing</span><span class="control"><input name="ribSpacing" inputmode="decimal" value="600"><small>mm</small></span></label>
             <label class="field" data-show="ribbed"><span>Topping</span><span class="control"><input name="topping" inputmode="decimal" value="50"><small>mm</small></span></label>
