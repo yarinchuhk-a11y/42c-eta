@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1915">
+  <meta name="description" content="Rectangular reinforced concrete column design to the Hong Kong Code of Practice for the Structural Use of Concrete 1987 (Reprinted 1992), working-stress method.">
+  <title>RC Column Design · CoP 1987</title>
+  <link rel="icon" href="../rc-beam/icon-192.png" sizes="192x192">
+  <link rel="stylesheet" href="../rc-beam/css/app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Hong Kong CoP 1987</p>
+        <h1>Rectangular RC Column Design</h1>
+        <p class="edition">Reprinted 1992 · working-stress method</p>
+      </div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36">
+          <rect x="12" y="4" width="12" height="28" fill="none" stroke="#1c1915" stroke-width="1.4"/>
+          <circle cx="16" cy="10" r="1.3" fill="#8f2d2d"/>
+          <circle cx="20" cy="10" r="1.3" fill="#8f2d2d"/>
+          <circle cx="16" cy="26" r="1.3" fill="#8f2d2d"/>
+          <circle cx="20" cy="26" r="1.3" fill="#8f2d2d"/>
+        </svg>
+      </div>
+    </header>
+    <nav class="app-nav" aria-label="1987 calculators">
+      <a href="../rc-slab-1987/">Slab</a>
+      <a href="../rc-beam-1987/">Beam</a>
+      <a href="./" aria-current="page">Column</a>
+    </nav>
+    <form id="column-form" autocomplete="off">
+      <section class="panel">
+        <h2>Section</h2>
+        <div class="grid">
+          <label class="field"><span>Breadth <i class="sym">b</i></span><span class="control"><input name="b" inputmode="decimal" value="400"><small>mm</small></span></label>
+          <label class="field"><span>Depth <i class="sym">h</i></span><span class="control"><input name="h" inputmode="decimal" value="400"><small>mm</small></span></label>
+          <label class="field"><span>Cover to links <i class="sym">c</i></span><span class="control"><input name="cover" inputmode="decimal" value="40"><small>mm</small></span></label>
+          <label class="field"><span>Link diameter</span><span class="control"><input name="linkDia" inputmode="decimal" value="8"><small>mm</small></span></label>
+          <label class="field wide"><span>Aggregate</span><span class="control"><input name="hagg" inputmode="decimal" value="20"><small>mm</small></span></label>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Materials and working actions</h2>
+        <div class="grid">
+          <label class="field"><span>Concrete grade</span><select name="concreteGrade">
+            <option>20</option><option>25</option><option selected>30</option><option>35</option><option>40</option><option>45</option>
+          </select></label>
+          <label class="field"><span>Main steel</span><select name="steelGrade">
+            <option value="250">Grade 250</option>
+            <option value="460" selected>Grade 460/425</option>
+          </select></label>
+          <label class="field"><span>Links</span><select name="linkGrade">
+            <option value="250" selected>Grade 250</option>
+            <option value="460">Grade 460/425</option>
+          </select></label>
+          <label class="field"><span>Method</span><select name="method">
+            <option value="elastic" selected>Elastic, m = 15</option>
+            <option value="load-factor">Load-factor, cl. 3.3.2(4)</option>
+          </select></label>
+          <label class="field"><span>Axial load <i class="sym">N</i></span><span class="control"><input name="N" inputmode="decimal" value="900"><small>kN</small></span></label>
+          <label class="field"><span>Moment <i class="sym">Mx</i></span><span class="control"><input name="Mx" inputmode="decimal" value="40"><small>kNm</small></span></label>
+          <label class="field"><span>Moment <i class="sym">My</i></span><span class="control"><input name="My" inputmode="decimal" value="0"><small>kNm</small></span></label>
+          <label class="field"><span>Storey height <i class="sym">L</i></span><span class="control"><input name="storey" inputmode="decimal" value="3200"><small>mm</small></span></label>
+          <label class="field wide"><span>Ends, Table 3.10</span><select name="ends">
+            <option value="fixed-fixed" selected>Restrained in position and direction, 0.75L</option>
+            <option value="imperfect-direction">Position fixed, direction imperfect, 0.75L to L</option>
+            <option value="imperfect-both">One end imperfect in position and direction, L to 2L</option>
+          </select></label>
+          <label class="field"><span>Length factor</span><span class="control"><input name="factor" inputmode="decimal" value="0.75"></span></label>
+          <label class="field"><span>Bars lapped</span><select name="lapped"><option value="no" selected>No</option><option value="yes">Yes</option></select></label>
+          <label class="field"><span>Section within L/8 of the beams</span><select name="withinEighth"><option value="no" selected>No</option><option value="yes">Yes</option></select></label>
+          <label class="field"><span>Wind-only increase</span><select name="wind"><option value="no" selected>No</option><option value="yes">Yes</option></select></label>
+        </div>
+      </section>
+    </form>
+    <div id="output-summary" aria-live="polite"></div>
+    <section class="panel provided-panel" id="provided-panel" hidden>
+      <div class="provided-head">
+        <h2>Provided reinforcement</h2>
+        <div class="tag" id="provided-tag" hidden>Pass</div>
+        <button type="button" class="provided-reset" id="provided-reset">Reset to automatic</button>
+      </div>
+      <p class="lede" id="provided-note">Automatic arrangement. Edit the bar size, the number of bars, or the links.</p>
+      <div class="grid">
+        <label class="field"><span>Bar size</span><span class="control"><input id="prov-size" inputmode="decimal" autocomplete="off" aria-label="Bar size"><small>mm</small></span></label>
+        <label class="field"><span>Number</span><span class="control"><input id="prov-count" inputmode="numeric" autocomplete="off" aria-label="Bar number"><small>bars</small></span></label>
+        <label class="field"><span>Link size</span><span class="control"><input id="prov-link-size" inputmode="decimal" autocomplete="off" aria-label="Link size"><small>mm</small></span></label>
+        <label class="field"><span>Link spacing</span><span class="control"><input id="prov-link-spacing" inputmode="decimal" autocomplete="off" aria-label="Link spacing"><small>mm</small></span></label>
+      </div>
+      <p class="lede" id="provided-readout"></p>
+    </section>
+    <div id="output-detail"></div>
+    <footer class="foot">
+      <p>Code of Practice for the Structural Use of Concrete 1987 (Reprinted 1992), working-stress method. Clause 7 is not used.</p>
+      <p><a href="../rc-column/">2013 column calculator</a></p>
+      <p>This is a calculation aid. It does not replace design review by a qualified engineer.</p>
+    </footer>
+  </main>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
