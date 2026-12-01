@@ -159,8 +159,8 @@ test("the page still leaves the 13- and 5-minute rules alone and asks for GPS on
   const walk = fs.readFileSync(path.join(__dirname, "..", "walk.js"), "utf8");
   assert.match(html, /leaveAheadMin:\s*13/);
   assert.match(html, /leaveAheadMin:\s*5/);
-  assert.match(html, /版 5/);
-  assert.doesNotMatch(html, /版 4/);
+  assert.match(html, /版 6/);
+  assert.doesNotMatch(html, /版 5/);
   assert.doesNotMatch(html, /版 3/);
   assert.doesNotMatch(html, /版 2/);
   assert.match(html, /watchPosition/);
