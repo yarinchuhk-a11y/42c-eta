@@ -358,3 +358,74 @@ test("lapping every bar at one section is a warning and the 6% cap remains", () 
   assert.match(note.text, /10%/);
   assert.equal(result.checks.find((item) => item.id === "steel-area").pass, true);
 });
+
+test("repeating the automatic column bars still passes", () => {
+  const auto = designColumn(EXAMPLE);
+  assert.equal(auto.ok, true);
+  const again = designColumn({
+    ...EXAMPLE,
+    provided: { longitudinal: { diameter: auto.steel.diameter, count: auto.steel.count } },
+  });
+  assert.equal(again.userProvided, true);
+  assert.equal(again.ok, true, JSON.stringify(again.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(again.steel.diameter, auto.steel.diameter);
+  assert.equal(again.steel.count, auto.steel.count);
+  assert.equal(again.steel.acrossB, auto.steel.acrossB);
+  assert.equal(again.steel.sideExtras, auto.steel.sideExtras);
+  close(again.capacity.m, auto.capacity.m, 1, "capacity");
+});
+
+test("omitting the column override keeps the automatic bars", () => {
+  const auto = designColumn(EXAMPLE);
+  const cleared = designColumn(EXAMPLE);
+  assert.equal(cleared.userProvided, undefined);
+  assert.equal(cleared.steel.count, auto.steel.count);
+  assert.equal(cleared.steel.diameter, auto.steel.diameter);
+  assert.equal(cleared.ok, auto.ok);
+});
+
+test("a larger bar size with the same number still passes", () => {
+  const result = designColumn({
+    ...EXAMPLE,
+    provided: { longitudinal: { diameter: 16, count: 12 } },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(result.steel.diameter, 16);
+  assert.equal(result.steel.count, 12);
+  assert.equal(result.steel.acrossB, 3);
+  assert.equal(result.steel.sideExtras, 3);
+});
+
+test("too few bars fail the minimum steel ratio", () => {
+  const result = designColumn({
+    ...EXAMPLE,
+    provided: { longitudinal: { diameter: 12, count: 8 } },
+  });
+  assert.equal(result.ok, false);
+  const check = result.checks.find((item) => item.id === "steel-area");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /0\.8%/);
+});
+
+test("an odd bar count cannot be arranged symmetrically", () => {
+  const result = designColumn({
+    ...EXAMPLE,
+    provided: { longitudinal: { diameter: 20, count: 5 } },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.userProvided, true);
+  const check = result.checks.find((item) => item.id === "bars");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /even number/);
+});
+
+test("bars that do not meet the 150 mm restraint spacing fail", () => {
+  const result = designColumn({
+    ...EXAMPLE,
+    provided: { longitudinal: { diameter: 25, count: 4 } },
+  });
+  assert.equal(result.ok, false);
+  const check = result.checks.find((item) => item.id === "bars");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /150 mm/);
+});

@@ -602,43 +602,80 @@ export function formatBars(bars) {
   return `${total}T${bars.diameter} (${layerText})`;
 }
 
-function normalizeLayers(value) {
-  const layers = Math.round(Number(value));
-  if (layers === 2 || layers === 3) return layers;
-  return 1;
+function wholeBarCount(value) {
+  const count = Number(value);
+  if (!Number.isFinite(count) || count < 1 || Math.abs(count - Math.round(count)) > 1e-6) return null;
+  return Math.round(count);
 }
 
+function arrangementFailure(diameter, total, attempts) {
+  const parts = attempts.filter((item) => !item.ok).map((item) => {
+    const where = item.layers === 1 ? "In one layer" : `In ${item.layers} equal layers`;
+    const reason = item.detail
+      ? item.detail.charAt(0).toLowerCase() + item.detail.slice(1)
+      : "the bars do not meet the detailing limits";
+    return `${where}, ${reason}`;
+  });
+  return `${total}T${diameter} cannot be arranged within the clear-distance, maximum-spacing and layer limits. ${parts.join(" ")}`;
+}
+
+/**
+ * The user enters a bar size and a total number of bars. Layers are not an input:
+ * one layer is used when the existing clear-distance and spacing rules allow it,
+ * otherwise two or three equal layers, which is as far as selectLongitudinal looks.
+ */
 function longitudinalFromUser(spec, { b, h, cover, linkDia, hagg, sMax, otherInner = 0 }) {
   const diameter = Number(spec.diameter);
-  const spacing = Number(spec.spacing);
-  const layers = normalizeLayers(spec.layers);
-  const count = countForCentreSpacing({ b, cover, linkDia, diameter, spacing });
-  if (!(diameter > 0) || !(count >= 1)) {
+  const total = wholeBarCount(spec.count);
+  if (!(diameter > 0) || total == null) {
     return {
       feasible: false,
       userSpecified: true,
       code: "input",
-      failureDetail: "Enter a bar size and a centre-to-centre spacing.",
+      failureDetail: "Enter a bar size and the number of bars.",
     };
   }
-  const face = centroidFromFace(cover, linkDia, diameter, layers, hagg);
-  const depthOk = face.inner + otherInner < h - 1e-6;
-  const layout = describeLayout(b, cover, linkDia, diameter, count, hagg, sMax);
+  const attempts = [];
+  let chosen = null;
+  for (const layers of [1, 2, 3]) {
+    if (total % layers !== 0) continue;
+    const countPerLayer = total / layers;
+    const face = centroidFromFace(cover, linkDia, diameter, layers, hagg);
+    const depthOk = face.inner + otherInner < h - 1e-6;
+    const layout = describeLayout(b, cover, linkDia, diameter, countPerLayer, hagg, sMax);
+    let detail = layout.ok ? "" : layout.detail;
+    if (!depthOk) {
+      const depthText = "The bars do not fit within the section depth.";
+      detail = detail ? `${detail} ${depthText}` : depthText;
+    }
+    const attempt = {
+      layers,
+      countPerLayer,
+      face,
+      layout,
+      ok: layout.ok && depthOk,
+      detail,
+    };
+    attempts.push(attempt);
+    if (attempt.ok && !chosen) chosen = attempt;
+  }
+  const used = chosen || attempts[0];
   const bars = {
     feasible: true,
     userSpecified: true,
     diameter,
-    countPerLayer: count,
-    layers,
-    area: count * layers * barArea(diameter),
-    clear: layout.clear,
-    gapMin: layout.gapMin,
-    face,
-    centroid: face.y,
-    lapDiameterSum: count * diameter,
-    spacingOk: layout.ok && depthOk,
+    count: total,
+    countPerLayer: used.countPerLayer,
+    layers: used.layers,
+    area: total * barArea(diameter),
+    clear: used.layout.clear,
+    gapMin: used.layout.gapMin,
+    face: used.face,
+    centroid: used.face.y,
+    lapDiameterSum: used.countPerLayer * diameter,
+    spacingOk: used.ok,
     areaOk: true,
-    layoutDetail: depthOk ? layout.detail : "The bars do not fit within the section depth.",
+    layoutDetail: used.ok ? "" : arrangementFailure(diameter, total, attempts),
   };
   bars.text = formatBars(bars);
   return bars;
@@ -1158,15 +1195,13 @@ function finalizeUserSteel(tension, compression, links, { data, geom, flex, shea
   const linkDia = geom && geom.linkDia != null ? geom.linkDia : data.linkDia;
   if (tension && tension.userSpecified && tension.feasible && geom) {
     const otherInner = compression && compression.feasible && compression.face ? compression.face.inner : 0;
-    const face = centroidFromFace(data.cover, linkDia, tension.diameter, tension.layers, data.hagg);
-    const depthOk = face.inner + otherInner < data.h - 1e-6;
-    const layout = describeLayout(data.b, data.cover, linkDia, tension.diameter, tension.countPerLayer, data.hagg, sMax);
-    tension.clear = layout.clear;
-    tension.gapMin = layout.gapMin;
-    tension.face = face;
-    tension.centroid = face.y;
-    tension.spacingOk = layout.ok && depthOk;
-    tension.layoutDetail = depthOk ? layout.detail : "The bars do not fit within the section depth.";
+    const placed = longitudinalFromUser(
+      { diameter: tension.diameter, count: tension.count },
+      {
+        b: data.b, h: data.h, cover: data.cover, linkDia, hagg: data.hagg, sMax, otherInner,
+      },
+    );
+    Object.assign(tension, placed);
     const asTarget = flex && flex.As != null
       ? (limits.applicable ? Math.max(flex.As, limits.AsMin) : flex.As)
       : null;
@@ -1175,15 +1210,13 @@ function finalizeUserSteel(tension, compression, links, { data, geom, flex, shea
   }
   if (compression && compression.userSpecified && compression.feasible && geom) {
     const otherInner = tension && tension.feasible && tension.face ? tension.face.inner : 0;
-    const face = centroidFromFace(data.cover, linkDia, compression.diameter, compression.layers, data.hagg);
-    const depthOk = face.inner + otherInner < data.h - 1e-6;
-    const layout = describeLayout(data.b, data.cover, linkDia, compression.diameter, compression.countPerLayer, data.hagg, Infinity);
-    compression.clear = layout.clear;
-    compression.gapMin = layout.gapMin;
-    compression.face = face;
-    compression.centroid = face.y;
-    compression.spacingOk = layout.ok && depthOk;
-    compression.layoutDetail = depthOk ? layout.detail : "The bars do not fit within the section depth.";
+    const placed = longitudinalFromUser(
+      { diameter: compression.diameter, count: compression.count },
+      {
+        b: data.b, h: data.h, cover: data.cover, linkDia, hagg: data.hagg, sMax: Infinity, otherInner,
+      },
+    );
+    Object.assign(compression, placed);
     compression.failureDetail = userBarFailure(compression, null);
   }
   if (links && links.userSpecified && links.feasible && geom && shear) {

@@ -228,6 +228,105 @@ export function provideBars({ As, h, hagg, preferred, principal, minDia = 0 }) {
   return best || { feasible: false, sMax, required: As };
 }
 
+function slabProvided(input) {
+  if (!input || typeof input !== "object" || !input.provided || typeof input.provided !== "object") return null;
+  const source = input.provided;
+  const out = {};
+  let any = false;
+  for (const key of ["bottom", "top", "bottomLong", "topLong", "distribution"]) {
+    if (source[key] && typeof source[key] === "object") {
+      out[key] = source[key];
+      any = true;
+    }
+  }
+  return any ? out : null;
+}
+
+function userSlabBars(spec, { h, hagg, principal, As }) {
+  const diameter = Number(spec.diameter);
+  const spacing = Number(spec.spacing);
+  const sMax = principal ? Math.min(2 * h, 250) : Math.min(3 * h, 400);
+  if (!(diameter > 0) || !(spacing > 0)) {
+    return {
+      feasible: false,
+      userSpecified: true,
+      sMax,
+      failureDetail: "Enter a bar size and a spacing.",
+    };
+  }
+  const clearMin = Math.max(diameter, hagg + 5, 20);
+  const minSpacing = Math.max(diameter + clearMin, 50);
+  const area = (1000 * barArea(diameter)) / spacing;
+  const reasons = [];
+  if (spacing + 1e-6 < minSpacing) {
+    reasons.push(`Spacing ${fmt(spacing, 0)} mm is less than the minimum ${fmt(minSpacing, 0)} mm.`);
+  }
+  if (spacing > sMax + 1e-6) {
+    reasons.push(`Spacing ${fmt(spacing, 0)} mm exceeds the maximum ${fmt(sMax, 0)} mm.`);
+  }
+  if (As != null && area + 1e-6 < As) {
+    reasons.push(`As = ${fmt(area, 0)} mm²/m is less than the required ${fmt(As, 0)} mm²/m.`);
+  }
+  return {
+    feasible: true,
+    userSpecified: true,
+    diameter,
+    spacing,
+    area,
+    sMax,
+    spacingOk: spacing + 1e-6 >= minSpacing && spacing <= sMax + 1e-6,
+    areaOk: As == null || area + 1e-6 >= As,
+    failureDetail: reasons.join(" "),
+  };
+}
+
+function applySlabProvided(section, spec, { h, cover, hagg, fcu, fy, principal, layersAbove = 0, diaAbove = 0 }) {
+  if (!section || !spec) return section;
+  const diameter = Number(spec.diameter);
+  const spacing = Number(spec.spacing);
+  if (section.bars && section.bars.feasible
+    && diameter === section.bars.diameter
+    && spacing === section.bars.spacing) {
+    return {
+      ...section,
+      bars: { ...section.bars, userSpecified: true, spacingOk: true, areaOk: true, failureDetail: "" },
+    };
+  }
+  let d = section.d;
+  let flex = section.flex;
+  let target = section.target;
+  if (diameter > 0) {
+    const outer = diaAbove > 0 ? diaAbove : diameter;
+    const nextD = layersAbove > 0
+      ? h - cover - layersAbove * outer - diameter / 2
+      : h - cover - diameter / 2;
+    if (!(nextD > 20)) {
+      return {
+        ...section,
+        bars: {
+          feasible: false,
+          userSpecified: true,
+          failureDetail: "The bar diameter leaves insufficient effective depth.",
+        },
+      };
+    }
+    if (Math.abs(nextD - d) > 1e-9 && section.M > 0) {
+      d = nextD;
+      flex = flexureSection({ b: 1000, d, M: section.M, fcu, fy, betaB: section.betaB });
+      target = Math.max(flex.As || 0, section.minAs || 0);
+    }
+  }
+  const bars = userSlabBars(spec, { h, hagg, principal, As: target });
+  let fs = null;
+  let fsBasis = null;
+  if (bars.feasible && flex && flex.As > 0 && bars.area > 0) {
+    const stress = serviceStress({ d, fcu }, fy, flex.As, bars.area, section.betaB, section.serviceMoment);
+    fs = stress.fs;
+    fsBasis = stress.basis;
+  }
+  return { ...section, d, flex, bars, target, fs, fsBasis };
+}
+
 function serviceStress(section, fy, asRequired, asProvided, betaB, serviceMoment) {
   if (serviceMoment != null && asProvided > 0) {
     const cracked = crackedSection({
@@ -364,7 +463,9 @@ function punching({ V, a, b, d, h, As, fcu, fyv }) {
 function designSection(M, d, h, cover, data, principal, betaB, serviceMoment, minAs) {
   if (!(M > 0)) return null;
   const flex = flexureSection({ b: 1000, d, M, fcu: data.fcu, fy: data.fy, betaB });
-  if (!(flex.As > 0)) return { M, d, flex, bars: { feasible: false }, target: minAs, fs: null };
+  if (!(flex.As > 0)) {
+    return { M, d, flex, bars: { feasible: false }, target: minAs, fs: null, betaB, minAs, serviceMoment };
+  }
   const target = Math.max(flex.As, minAs);
   const bars = provideBars({
     As: target, h, hagg: data.hagg, preferred: data.bar, principal, minDia: data.minDia || 0,
@@ -378,7 +479,7 @@ function designSection(M, d, h, cover, data, principal, betaB, serviceMoment, mi
     fs = stress.fs;
     fsBasis = stress.basis;
   }
-  return { M, d, fcu: data.fcu, flex, bars, target, fs, fsBasis, betaB };
+  return { M, d, fcu: data.fcu, flex, bars, target, fs, fsBasis, betaB, minAs, serviceMoment };
 }
 
 function fmt(value, digits) {
@@ -644,24 +745,47 @@ export function designSlab(input) {
   const betaSpan = data.betaB == null ? 1 : data.betaB;
   const betaSupport = data.betaB == null ? 0.85 : data.betaB;
   const minAs = steel.applicable ? steel.As : 0;
-  const bottom = designSection(sag, dOuter, data.h, data.cover, data, true, betaSpan, serviceScale == null ? null : sag * serviceScale, minAs);
-  const top = designSection(hog, dOuter, data.h, data.cover, data, true, betaSupport, serviceScale == null ? null : hog * serviceScale, data.place === "cantilever" ? Math.max(minAs, 0.0025 * 1000 * data.h) : minAs);
+  let bottom = designSection(sag, dOuter, data.h, data.cover, data, true, betaSpan, serviceScale == null ? null : sag * serviceScale, minAs);
+  let top = designSection(hog, dOuter, data.h, data.cover, data, true, betaSupport, serviceScale == null ? null : hog * serviceScale, data.place === "cantilever" ? Math.max(minAs, 0.0025 * 1000 * data.h) : minAs);
   const useInner = data.kind !== "one" && (sagLong > 0 || hogLong > 0);
-  const bottomLong = designSection(sagLong, useInner ? dInner : dOuter, data.h, data.cover, data, true, betaSpan, serviceScale == null ? null : sagLong * serviceScale, minAs);
-  const topLong = designSection(hogLong, useInner ? dInner : dOuter, data.h, data.cover, data, true, betaSupport, serviceScale == null ? null : hogLong * serviceScale, minAs);
+  let bottomLong = designSection(sagLong, useInner ? dInner : dOuter, data.h, data.cover, data, true, betaSpan, serviceScale == null ? null : sagLong * serviceScale, minAs);
+  let topLong = designSection(hogLong, useInner ? dInner : dOuter, data.h, data.cover, data, true, betaSupport, serviceScale == null ? null : hogLong * serviceScale, minAs);
+
+  const provided = slabProvided(input);
+  const sectionContext = {
+    h: data.h, cover: data.cover, hagg: data.hagg, fcu: data.fcu, fy: data.fy, principal: true,
+  };
+  if (provided) {
+    bottom = applySlabProvided(bottom, provided.bottom, sectionContext);
+    top = applySlabProvided(top, provided.top, sectionContext);
+    const outerDia = (bottom && bottom.bars && bottom.bars.diameter)
+      || (top && top.bars && top.bars.diameter)
+      || data.bar;
+    bottomLong = applySlabProvided(bottomLong, provided.bottomLong, { ...sectionContext, layersAbove: 1, diaAbove: outerDia });
+    topLong = applySlabProvided(topLong, provided.topLong, { ...sectionContext, layersAbove: 1, diaAbove: outerDia });
+  }
 
   let distribution = null;
-  if (data.kind === "one" && bottom && bottom.bars.feasible) {
+  if (data.kind === "one" && bottom && bottom.bars && bottom.bars.feasible) {
     const secondary = Math.max(0.2 * bottom.bars.area, minAs);
-    distribution = provideBars({
-      As: secondary, h: data.h, hagg: data.hagg, preferred: Math.min(data.bar, 12), principal: false,
-    });
+    if (provided && provided.distribution) {
+      distribution = userSlabBars(provided.distribution, {
+        h: data.h, hagg: data.hagg, principal: false, As: secondary,
+      });
+    } else {
+      distribution = provideBars({
+        As: secondary, h: data.h, hagg: data.hagg, preferred: Math.min(data.bar, 12), principal: false,
+      });
+    }
     distribution.required = secondary;
   }
 
   const shearAs = (hog > 0 && top && top.bars.feasible) ? top.bars.area : (bottom && bottom.bars.feasible ? bottom.bars.area : minAs);
+  const shearD = hog > sag
+    ? (top && top.d > 0 ? top.d : dOuter)
+    : (bottom && bottom.d > 0 ? bottom.d : dOuter);
   const shear = shearCheck({
-    V: shearForce, d: (hog > sag ? dOuter : dOuter), h: data.h, As: shearAs, fcu: data.fcu, fyv: data.fyv,
+    V: shearForce, d: shearD, h: data.h, As: shearAs, fcu: data.fcu, fyv: data.fyv,
   });
 
   const crackLimit = data.place === "cantilever" && data.exposed ? 0.1 : (data.crackCase === "water" ? 0.2 : 0.3);
@@ -681,9 +805,12 @@ export function designSlab(input) {
 
   const deflectionMoment = sag > 0 ? sag : hog;
   const deflectionFs = sag > 0 && bottom && bottom.fs != null ? bottom.fs : (top && top.fs);
+  const deflectionD = sag > 0
+    ? (bottom && bottom.d > 0 ? bottom.d : dOuter)
+    : (top && top.d > 0 ? top.d : dOuter);
   const deflection = slabSpanDepth({
     span: spanForDeflection,
-    d: sag > 0 ? dOuter : dOuter,
+    d: deflectionD,
     basic,
     M: deflectionMoment,
     fs: deflectionFs || 0,
@@ -691,7 +818,7 @@ export function designSlab(input) {
 
   const punch = punching({
     V: data.punchV, a: data.punchA, b: data.punchB || data.punchA,
-    d: dOuter, h: data.h, As: shearAs, fcu: data.fcu, fyv: data.fyv,
+    d: shearD, h: data.h, As: shearAs, fcu: data.fcu, fyv: data.fyv,
   });
 
   const maxMidspanAs = Math.max(
@@ -715,23 +842,32 @@ export function designSlab(input) {
     ["top-long", topLong, momentClause],
   ]) {
     if (!section) continue;
+    const bars = section.bars;
+    const steelOk = Boolean(bars && bars.feasible)
+      && bars.area + 1e-6 >= section.target
+      && bars.spacingOk !== false;
+    const steelBase = bars && bars.feasible
+      ? `${bars.diameter} mm at ${bars.spacing} mm, As = ${fmt(bars.area, 0)} mm²/m. Required ${fmt(section.target, 0)} mm²/m, of which flexure needs ${fmt(section.flex.As, 0)} mm²/m. d = ${fmt(section.d, 1)} mm.`
+      : (bars && bars.failureDetail) || `Required ${fmt(section.target, 0)} mm²/m cannot be placed within the spacing limits of clause 9.3.1.1(b).`;
     push({
       id: `${id}-steel`,
-      pass: section.bars.feasible && section.bars.area + 1e-6 >= section.target,
+      pass: steelOk,
       clause: `6.1.3.4 / ${clause}`,
-      detail: section.bars.feasible
-        ? `${section.bars.diameter} mm at ${section.bars.spacing} mm, As = ${fmt(section.bars.area, 0)} mm²/m. Required ${fmt(section.target, 0)} mm²/m, of which flexure needs ${fmt(section.flex.As, 0)} mm²/m. d = ${fmt(section.d, 1)} mm.`
-        : `Required ${fmt(section.target, 0)} mm²/m cannot be placed within the spacing limits of clause 9.3.1.1(b).`,
+      detail: bars && bars.feasible && bars.failureDetail ? `${steelBase} ${bars.failureDetail}` : steelBase,
     });
   }
   if (distribution) {
+    const distributionOk = distribution.feasible
+      && distribution.area + 1e-6 >= distribution.required
+      && distribution.spacingOk !== false;
+    const distributionBase = distribution.feasible
+      ? `Secondary steel ${distribution.diameter} mm at ${distribution.spacing} mm, As = ${fmt(distribution.area, 0)} mm²/m. At least 20% of the principal steel and not less than the minimum.`
+      : (distribution.failureDetail || "The secondary reinforcement cannot be arranged.");
     push({
       id: "distribution",
-      pass: distribution.feasible,
+      pass: distributionOk,
       clause: "9.3.1.1(a)",
-      detail: distribution.feasible
-        ? `Secondary steel ${distribution.diameter} mm at ${distribution.spacing} mm, As = ${fmt(distribution.area, 0)} mm²/m. At least 20% of the principal steel and not less than the minimum.`
-        : "The secondary reinforcement cannot be arranged.",
+      detail: distribution.feasible && distribution.failureDetail ? `${distributionBase} ${distribution.failureDetail}` : distributionBase,
     });
   }
   push({
@@ -800,11 +936,17 @@ export function designSlab(input) {
     if (top && top.bars.feasible) {
       const spacingOk = top.bars.spacing <= 150 && top.bars.diameter >= 10;
       const ratioOk = top.bars.area + 1e-6 >= 0.0025 * 1000 * data.h;
+      const reasons = [];
+      if (!(top.bars.diameter >= 10)) reasons.push(`Bar size ${fmt(top.bars.diameter, 0)} mm is below 10 mm.`);
+      if (!(top.bars.spacing <= 150)) reasons.push(`Spacing ${fmt(top.bars.spacing, 0)} mm is wider than 150 mm.`);
+      if (!ratioOk) reasons.push(`As = ${fmt(top.bars.area, 0)} mm²/m is below 0.25% of the gross area.`);
       push({
         id: "cantilever-steel",
         pass: spacingOk && ratioOk,
         clause: "9.4.2",
-        detail: "Top tension steel in a projecting cantilever is at least 0.25% of the gross area, at least 10 mm, and at not more than 150 mm centres.",
+        detail: reasons.length
+          ? `Top tension steel in a projecting cantilever is at least 0.25% of the gross area, at least 10 mm, and at not more than 150 mm centres. ${reasons.join(" ")}`
+          : "Top tension steel in a projecting cantilever is at least 0.25% of the gross area, at least 10 mm, and at not more than 150 mm centres.",
       });
     }
   }
@@ -829,10 +971,12 @@ export function designSlab(input) {
   });
 
   const ok = checks.every((check) => check.pass !== false);
-  return {
+  const result = {
     ok, checks, notes, steps, input: data,
     sag, hog, sagLong, hogLong, shearForce, ratio, basic,
     bottom, top, bottomLong, topLong, distribution,
     shear, crack, deflection, punching: punch, corner, steel,
   };
+  if (provided) result.userProvided = true;
+  return result;
 }
