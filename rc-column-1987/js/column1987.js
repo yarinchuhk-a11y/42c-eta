@@ -196,7 +196,8 @@ export function elasticColumnStresses({ breadth, depth, bars, axial, momentX, mo
  */
 export function loadFactorUniaxial({ breadth, overall, d1, d2, ascHalf, steelArea, pcc, psc, pst, axialCapacity: p0, eccentricity }) {
   const x = 595 / (700 + 1.8 * pst);
-  const pb = pcc * breadth * d1 * x - ascHalf * (psc - pcc);
+  // Equation (3): Pb = pcc b d1 X − Asc (pst − psc). Asc is half the total steel.
+  const pb = pcc * breadth * d1 * x - ascHalf * (pst - psc);
   const rhs = pcc * breadth * d1 * d1 * x * (1 - x / 2) + ascHalf * psc * (d1 - d2);
   const eb = pb > 0 ? rhs / pb - (d1 - d2) / 2 : 0;
   const compression = pb > 0 ? p0 / (1 + (p0 / pb - 1) * (eccentricity / eb)) : 0;
@@ -424,22 +425,8 @@ function assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, mome
     axialCapacity: p0,
     eccentricity: axial > 0 ? momentY / axial : input.b,
   });
-  const px = aboutX.enhanced;
-  const py = aboutY.enhanced;
-  if (px == null || py == null) {
-    notes.push({
-      clause: "3.3.2(4)",
-      text: "One eccentricity is past the balanced value from equations (3) and (4). The tension-controlled expression was not used, because the scanned equation does not meet Pb at that balanced eccentricity. The elastic check in clause 3.3.2(3) governs this range.",
-    });
-    return {
-      check: {
-        clause: "3.3.2(4)",
-        detail: "The load-factor section is tension-controlled. Permissible stresses are those checked by the elastic theory.",
-        pass: true,
-      },
-      notes,
-    };
-  }
+  const px = aboutX.enhanced == null ? aboutX.tension : aboutX.enhanced;
+  const py = aboutY.enhanced == null ? aboutY.tension : aboutY.enhanced;
   const combined = biaxialCapacity(px, py, p0) * coefficient;
   let pass = axial <= combined + 1;
   if (combined < 0.1 * p0 * coefficient) {
@@ -454,10 +441,11 @@ function assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, mome
       && (momentY <= 0 || (flexureY.ok && half + 1 >= (flexureY.Ast ?? 0) / 2));
     notes.push({ clause: "3.3.2(4)", text: "The biaxial permissible load is below 10% of P0, so the section is judged by flexure about each axis." });
   }
+  const tensionGoverned = aboutX.enhanced == null || aboutY.enhanced == null;
   return {
     check: {
       clause: "3.3.2(4)",
-      detail: `Load-factor permissible axial load for the two eccentricities is ${(combined / 1e3).toFixed(1)} kN after the slenderness coefficient. X is ${aboutX.x.toFixed(3)}.`,
+      detail: `Load-factor permissible axial load for the two eccentricities is ${(combined / 1e3).toFixed(1)} kN after the slenderness coefficient. X is ${aboutX.x.toFixed(3)}.${tensionGoverned ? " An eccentricity beyond eb uses the tension-controlled expression." : ""}`,
       pass,
     },
     notes,

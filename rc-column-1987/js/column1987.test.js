@@ -47,36 +47,46 @@ test("an uncracked column matches the transformed-section stresses at m = 15", (
   assert.ok(stresses.concrete < 10);
 });
 
-test("equations (3) to (5) meet at the balanced eccentricity", () => {
-  const result = loadFactorUniaxial({
-    breadth: 400,
-    overall: 400,
-    d1: 340,
-    d2: 60,
-    ascHalf: 2 * barArea(25),
-    steelArea: 4 * barArea(25),
-    pcc: 7.5,
-    psc: 175,
-    pst: 230,
-    axialCapacity: 1400e3,
-    eccentricity: 0,
-  });
-  assert.ok(Math.abs(result.x - 595 / (700 + 1.8 * 230)) < 1e-12);
+test("equation (3) is Pb = pcc b d1 X − Asc(pst − psc), and tension meets Pb at eb", () => {
+  const breadth = 400;
+  const overall = 400;
+  const d1 = 340;
+  const d2 = 60;
+  const pcc = 7.5;
+  const pst = 230;
+  const psc = 175;
+  const ascHalf = 4 * barArea(20);
+  const steelArea = 8 * barArea(20);
+  const x = 595 / (700 + 1.8 * pst);
+  const pbPrinted = pcc * breadth * d1 * x - ascHalf * (pst - psc);
+  const pbOldTerm = pcc * breadth * d1 * x - ascHalf * (psc - pcc);
+  assert.ok(Math.abs(pbPrinted - pbOldTerm) > 1000);
+  const rhs = pcc * breadth * d1 * d1 * x * (1 - x / 2) + ascHalf * psc * (d1 - d2);
+  const eb = rhs / pbPrinted - (d1 - d2) / 2;
+  const ratio = steelArea / (breadth * overall);
+  const y = (ratio / 2) * ((pst - psc) / pcc);
+  const rootTerm = 0.5 - eb / overall - y;
+  const inside = rootTerm ** 2 + ratio * (psc / pcc) * ((d1 - d2) / overall) + y * ((2 * d1) / overall - y);
+  const tensionPrinted = pcc * breadth * overall * (rootTerm + Math.sqrt(inside));
+  assert.ok(Math.abs(tensionPrinted - pbPrinted) / pbPrinted < 1e-9);
   const atBalance = loadFactorUniaxial({
-    breadth: 400,
-    overall: 400,
-    d1: 340,
-    d2: 60,
-    ascHalf: 2 * barArea(25),
-    steelArea: 4 * barArea(25),
-    pcc: 7.5,
-    psc: 175,
-    pst: 230,
+    breadth,
+    overall,
+    d1,
+    d2,
+    ascHalf,
+    steelArea,
+    pcc,
+    psc,
+    pst,
     axialCapacity: 1400e3,
-    eccentricity: result.eb,
+    eccentricity: eb,
   });
-  assert.ok(Math.abs(atBalance.compression - atBalance.pb) / atBalance.pb < 0.02);
-  assert.ok(atBalance.eb > 0);
+  assert.ok(Math.abs(atBalance.pb - pbPrinted) < 1e-6);
+  assert.ok(Math.abs(atBalance.x - x) < 1e-12);
+  assert.ok(Math.abs(atBalance.eb - eb) < 1e-6);
+  assert.ok(Math.abs(atBalance.tension - pbPrinted) / pbPrinted < 1e-9);
+  assert.ok(Math.abs(atBalance.compression - pbPrinted) / pbPrinted < 1e-9);
   const biaxial = biaxialCapacity(900e3, 800e3, 1400e3);
   assert.ok(Math.abs(1 / biaxial - (1 / 900e3 + 1 / 800e3 - 1 / 1400e3)) < 1e-12);
 });
