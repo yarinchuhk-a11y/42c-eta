@@ -429,3 +429,38 @@ test("bars that do not meet the 150 mm restraint spacing fail", () => {
   assert.equal(check.pass, false);
   assert.match(check.detail, /150 mm/);
 });
+
+test("other legal splits of a user bar count are noted and the first passing one is kept", () => {
+  const result = designColumn({
+    ...EXAMPLE,
+    provided: { longitudinal: { diameter: 16, count: 12 } },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(result.steel.acrossB, 3);
+  assert.equal(result.steel.sideExtras, 3);
+  const note = result.notes.find((item) => item.id === "other-splits");
+  assert.equal(note.clause, "9.5.2.2");
+  assert.match(note.text, /4 bars on each face across b and 2 intermediate bars/);
+  assert.match(note.text, /5 bars on each face across b and 1 intermediate bar/);
+});
+
+test("a user bar count is not failed on shear when another legal split passes", () => {
+  // 12T16. 3+3 is the first split that passes 150 mm, clear distance, N and M.
+  // At this shear its two link legs in the x plane need a spacing below 5 mm.
+  // 4+2 has three legs on that plane, and the same shear check passes.
+  const result = designColumn({
+    b: 480, h: 520, cover: 80, linkDia: 6, hagg: 20,
+    fcu: 60, fy: 500, fyv: 250, lo: 3000, n: 50,
+    mx2: 30, mx1: 0, my2: 0, my1: 0, vx: 1260, vy: 0,
+    xBraced: "braced", yBraced: "braced", xTop: 2, xBottom: 1, yTop: 2, yBottom: 1,
+    provided: { longitudinal: { diameter: 16, count: 12 } },
+  });
+  assert.equal(result.steel.acrossB, 4);
+  assert.equal(result.steel.sideExtras, 2);
+  assert.match(result.steel.layout, /4 bars on each face across b, 2 intermediate bars/);
+  assert.equal(result.checks.find((item) => item.id === "shear").pass, true);
+  assert.equal(result.links.legsX, 3);
+  const note = result.notes.find((item) => item.id === "other-splits");
+  assert.match(note.text, /3 bars on each face across b and 3 intermediate bars/);
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+});

@@ -1146,7 +1146,53 @@ function userBarFailure(bars, asTarget) {
     problems.push(`As = ${fmt(bars.area, 0)} mm² is less than the required ${fmt(asTarget, 0)} mm².`);
   }
   if (!problems.length) return "";
-  return `${bars.text}. ${problems.join(" ")}`;
+  return `${bars.text}. Provided ${fmt(bars.area, 0)} mm². ${problems.join(" ")}`;
+}
+
+/**
+ * Place entered bars before equation 6.15 is accepted or refused.
+ * The preferred-bar d and d′ are only a first guess; they are not the section.
+ */
+function placeProvidedBars(data, linkDia, provided, redist) {
+  const sMax = crackSpacingLimit(data.fy, redist.spacingBeta || 1);
+  let nextTension = null;
+  let nextCompression = null;
+  if (provided.tension) {
+    nextTension = longitudinalFromUser(provided.tension, {
+      b: data.b,
+      h: data.h,
+      cover: data.cover,
+      linkDia,
+      hagg: data.hagg,
+      sMax,
+      otherInner: 0,
+    });
+  }
+  if (provided.compression) {
+    const otherInner = nextTension && nextTension.feasible && nextTension.face ? nextTension.face.inner : 0;
+    nextCompression = longitudinalFromUser(provided.compression, {
+      b: data.b,
+      h: data.h,
+      cover: data.cover,
+      linkDia,
+      hagg: data.hagg,
+      sMax: Infinity,
+      otherInner,
+    });
+  }
+  if (nextTension && provided.tension && nextCompression && nextCompression.feasible && nextCompression.face) {
+    nextTension = longitudinalFromUser(provided.tension, {
+      b: data.b,
+      h: data.h,
+      cover: data.cover,
+      linkDia,
+      hagg: data.hagg,
+      sMax,
+      otherInner: nextCompression.face.inner,
+    });
+  }
+  const nextLinks = provided.links ? linksFromUser(provided.links) : null;
+  return { nextTension, nextCompression, nextLinks };
 }
 
 function finalizeUserLinks(links, { data, geom, shear, tension, compression }) {
@@ -1313,6 +1359,7 @@ export function designBeam(input) {
   if (provided && provided.links && Number(provided.links.diameter) > 0) {
     linkDia = Number(provided.links.diameter);
   }
+  let placed = false;
 
   for (let iter = 0; iter < 8; iter += 1) {
     geom = depthsFromState(data, linkDia, tension, compression);
@@ -1331,6 +1378,9 @@ export function designBeam(input) {
         input: data,
         geometry: geom,
       });
+      if (tension) geometryFailure.tension = tension;
+      if (compression) geometryFailure.compression = compression;
+      if (links) geometryFailure.links = links;
       if (provided) geometryFailure.userProvided = true;
       return geometryFailure;
     }
@@ -1343,7 +1393,20 @@ export function designBeam(input) {
       fy: data.fy,
       betaB: data.betaB,
     });
-    if (flex.code === "d-prime" || flex.As == null) break;
+    if (flex.code === "d-prime" || flex.As == null) {
+      if (provided && !placed) {
+        const seeded = placeProvidedBars(data, linkDia, provided, redist);
+        if (seeded.nextTension) tension = seeded.nextTension;
+        if (seeded.nextCompression) compression = seeded.nextCompression;
+        if (seeded.nextLinks) {
+          links = seeded.nextLinks;
+          if (links.feasible && Number(links.diameter) > 0) linkDia = Number(links.diameter);
+        }
+        placed = true;
+        continue;
+      }
+      break;
+    }
 
     const asTarget = limits.applicable ? Math.max(flex.As, limits.AsMin) : flex.As;
     const sMax = crackSpacingLimit(data.fy, redist.spacingBeta || 1);
@@ -1436,6 +1499,7 @@ export function designBeam(input) {
     links = nextLinks;
     linkDia = nextLinkDia;
     geom = trialGeom;
+    placed = true;
     if (stableTension && stableComp && stableLink) break;
   }
 
@@ -1537,7 +1601,7 @@ export function designBeam(input) {
       id: "d-prime",
       pass: false,
       clause: "6.1.2.4(c)",
-      detail: "The compression reinforcement is not in the compression zone (d′ ≥ x), so equation 6.15 does not apply. Enlarge the section or reduce the cover.",
+      detail: `The compression reinforcement is not in the compression zone (d′ = ${fmt(geom.dPrime, 1)} mm ≥ x = ${fmt(flex.x, 1)} mm), so equation 6.15 does not apply. Enlarge the section or reduce the cover.`,
     });
   }
 
@@ -1634,6 +1698,14 @@ export function designBeam(input) {
           ? compression.failureDetail
           : `${compression.text}，As′ = ${fmt(compression.area, 0)} mm²。`,
       }) && passing;
+      const compressionLap = 0.4 * data.b;
+      if (compression.lapDiameterSum > compressionLap + 1e-6) {
+        notes.push({
+          id: "lap-compression",
+          clause: "8.7.2 / 9.2.1.3",
+          text: `The sum of the compression-bar diameters in this layer is ${fmt(compression.lapDiameterSum, 0)} mm, which exceeds 40% of the breadth (${fmt(compressionLap, 0)} mm). Bars in that layer shall not be lapped at the same section.`,
+        });
+      }
     }
   }
 
@@ -1693,12 +1765,18 @@ export function designBeam(input) {
   }
 
   const coverBar = data.cover + (links && links.feasible ? links.diameter : data.linkDia);
-  const mainDia = tension && tension.feasible ? tension.diameter : data.tensionBar;
+  const mainDiameters = [];
+  if (tension && tension.feasible) mainDiameters.push(tension.diameter);
+  if (compression && compression.feasible) mainDiameters.push(compression.diameter);
+  const mainDia = mainDiameters.length ? Math.max(...mainDiameters) : data.tensionBar;
+  const mainSource = mainDiameters.length > 1
+    ? `the larger main-bar diameter of ${fmt(mainDia, 0)} mm`
+    : `the main-bar diameter of ${fmt(mainDia, 0)} mm`;
   passing = pushCheck(checks, {
     id: "cover-bar",
     pass: coverBar + 1e-6 >= mainDia && data.cover + 1e-6 >= data.hagg,
     clause: "4.2.4.1(b)(c)",
-    detail: `Cover to the surface of the main bar, c + φv = ${fmt(coverBar, 0)} mm, shall be not less than the main-bar diameter of ${mainDia} mm. Nominal cover shall also be not less than the aggregate size of ${fmt(data.hagg, 0)} mm.`,
+    detail: `Cover to the surface of a main bar, c + φv = ${fmt(coverBar, 0)} mm, shall be not less than ${mainSource}. Nominal cover shall also be not less than the aggregate size of ${fmt(data.hagg, 0)} mm.`,
   }) && passing;
 
   const cover = durabilityCover(data.exposure, data.fcu);

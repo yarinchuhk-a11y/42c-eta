@@ -472,6 +472,46 @@ function userColumnLayouts(data, spec) {
   return { items, detail: "" };
 }
 
+function columnShearPasses(data, assessment) {
+  const item = assessment.item;
+  const smaller = Math.min(data.b, data.h);
+  const svDetail = Math.min(12 * item.phi, smaller, 400);
+  const legsX = 2 + crosstieLegs(item.nH);
+  const legsY = 2 + crosstieLegs(2 + item.nB);
+  return shearCheck(data, item, assessment.local, legsX, legsY, svDetail).check.pass;
+}
+
+/**
+ * Keep the existing search order. Among layouts that already pass 150 mm,
+ * clear distance, axial force and moment, prefer one that also passes shear.
+ */
+function selectUserColumn(data, items, useK) {
+  const axialN = data.nKn * 1000;
+  const passingAt = (kFor) => {
+    const passing = [];
+    let first = null;
+    for (const item of items) {
+      const assessment = assessArrangement(data, item, kFor(item));
+      if (!first) first = assessment;
+      if (assessment.axialOk && assessment.momentOk) passing.push(assessment);
+    }
+    return { passing, first };
+  };
+  let adoptedK1 = false;
+  let { passing, first } = passingAt((item) => arrangementK(data, item, axialN, useK));
+  if (!passing.length && useK) {
+    const fallback = passingAt(() => 1);
+    if (fallback.passing.length) {
+      passing = fallback.passing;
+      first = fallback.first;
+      adoptedK1 = true;
+    }
+  }
+  const chosen = passing.find((assessment) => columnShearPasses(data, assessment)) || passing[0] || first;
+  if (chosen) chosen.capacityOk = Boolean(chosen.axialOk && chosen.momentOk);
+  return { chosen, adoptedK1, legal: passing };
+}
+
 export function designColumn(input) {
   const checks = [];
   const notes = [];
@@ -595,6 +635,7 @@ export function designColumn(input) {
   const providedBars = columnProvided(input);
   const useK = slenderSomewhere || induceMinor;
   let chosen = null;
+  let legalSplits = [];
   if (providedBars) {
     const layouts = userColumnLayouts(data, providedBars);
     if (!layouts.items.length) {
@@ -606,37 +647,15 @@ export function designColumn(input) {
       });
       return { ok: false, checks, notes, steps, input: data, userProvided: true };
     }
-    const axialN = data.nKn * 1000;
-    let adoptedK1 = false;
-    for (const item of layouts.items) {
-      const k = arrangementK(data, item, axialN, useK);
-      let assessment = assessArrangement(data, item, k);
-      if (assessment.axialOk && assessment.momentOk) {
-        chosen = assessment;
-        adoptedK1 = false;
-        break;
-      }
-      if (!chosen) chosen = assessment;
-    }
-    if (!chosen.axialOk || !chosen.momentOk) {
-      if (useK) {
-        for (const item of layouts.items) {
-          const assessment = assessArrangement(data, item, 1);
-          if (assessment.axialOk && assessment.momentOk) {
-            chosen = assessment;
-            adoptedK1 = true;
-            break;
-          }
-        }
-      }
-    }
-    if (adoptedK1) {
+    const selected = selectUserColumn(data, layouts.items, useK);
+    chosen = selected.chosen;
+    legalSplits = selected.legal;
+    if (selected.adoptedK1) {
       notes.push({
         clause: "6.2.1.3(a)",
         text: "K is taken as 1. Clause 6.2.1.3(a) allows that value, and it is conservative.",
       });
     }
-    chosen.capacityOk = chosen.axialOk && chosen.momentOk;
   } else {
     const pool = candidates(data);
     if (!pool.length) {
@@ -755,6 +774,21 @@ export function designColumn(input) {
   checks.push(shear.check);
   const laps = lapWarning(item, data.b, data.h);
   if (laps) notes.push(laps);
+  if (legalSplits.length > 1) {
+    const others = legalSplits
+      .filter((assessment) => assessment.item !== item)
+      .map((assessment) => {
+        const sideWord = assessment.item.nB === 1 ? "bar" : "bars";
+        return `${assessment.item.nH} bars on each face across b and ${assessment.item.nB} intermediate ${sideWord} on each side`;
+      });
+    if (others.length) {
+      notes.push({
+        id: "other-splits",
+        clause: "9.5.2.2",
+        text: `This bar count also satisfies the 150 mm restraint spacing, the clear distance, and the axial force and moment with ${others.join("; ")}.`,
+      });
+    }
+  }
   if (demand.biaxial) {
     notes.push({
       clause: "6.2.1.4(d)",
