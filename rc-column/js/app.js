@@ -1,4 +1,5 @@
 import { designColumn } from "./column2013.js";
+import { createFieldBook, keepFormDraft } from "../../rc-beam/js/field-edit.js";
 
 const form = document.querySelector("#column-form");
 const summary = document.querySelector("#output-summary");
@@ -12,6 +13,12 @@ const barSize = document.querySelector("#prov-bar-size");
 const barCount = document.querySelector("#prov-bar-count");
 
 let userProvided = false;
+const fields = createFieldBook();
+const providedInputs = [barSize, barCount];
+
+function assignField(input, value) {
+  fields.applyCalculated(input, value, { focused: document.activeElement === input });
+}
 
 function readForm() {
   const data = new FormData(form);
@@ -64,8 +71,12 @@ function render() {
       return;
     }
   }
-  if (userProvided && barSize.value !== "" && barCount.value !== "") {
-    raw.provided = { longitudinal: { diameter: barSize.value, count: barCount.value } };
+  if (userProvided) {
+    const diameter = fields.textForCalculation(barSize);
+    const count = fields.textForCalculation(barCount);
+    if (diameter != null && count != null) {
+      raw.provided = { longitudinal: { diameter, count } };
+    }
   }
   const result = designColumn(raw);
   const parts = renderResult(result);
@@ -109,9 +120,9 @@ function updatePanel(result) {
   const show = Boolean(result && (result.steel || userProvided));
   panel.hidden = !show;
   if (!show) return;
-  if (result.steel && (!userProvided || barSize.value === "" || barCount.value === "")) {
-    barSize.value = String(result.steel.diameter);
-    barCount.value = String(result.steel.count);
+  if (result.steel) {
+    assignField(barSize, result.steel.diameter);
+    assignField(barCount, result.steel.count);
   }
   const failed = (result.checks || []).find((item) => item.pass === false);
   providedReadout.textContent = result.steel
@@ -253,14 +264,27 @@ function update() {
   render();
 }
 
+function isTextInput(node) {
+  if (!node || node.tagName !== "INPUT") return false;
+  const type = String(node.type || "text").toLowerCase();
+  return type !== "button" && type !== "submit" && type !== "reset" && type !== "checkbox" && type !== "radio";
+}
+
 form.addEventListener("input", update);
 form.addEventListener("change", update);
-panel.addEventListener("input", () => {
+keepFormDraft(form);
+panel.addEventListener("input", (event) => {
+  if (isTextInput(event.target)) fields.noteEdit(event.target);
   userProvided = true;
   update();
 });
+panel.addEventListener("focusout", (event) => {
+  if (!isTextInput(event.target)) return;
+  if (fields.finishEdit(event.target)) update();
+});
 providedReset.addEventListener("click", () => {
   userProvided = false;
+  fields.releaseAll(providedInputs);
   update();
 });
 update();
