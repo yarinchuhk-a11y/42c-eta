@@ -226,3 +226,115 @@ test("punching perimeters follow equations 6.42 and 6.43", () => {
   assert.equal(heavy.punching.pass, false);
   assert.equal(heavy.checks.find((item) => item.id === "punching").clause, "6.1.3.6 / 6.1.5.7");
 });
+
+function oneWaySlab(overrides = {}) {
+  return {
+    kind: "one", place: "simple", h: 200, cover: 25, lx: 4500,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
+    ...overrides,
+  };
+}
+
+test("repeating the automatic slab bars still passes", () => {
+  const auto = designSlab(oneWaySlab());
+  assert.equal(auto.ok, true);
+  const again = designSlab({
+    ...oneWaySlab(),
+    provided: {
+      bottom: { diameter: auto.bottom.bars.diameter, spacing: auto.bottom.bars.spacing },
+      distribution: { diameter: auto.distribution.diameter, spacing: auto.distribution.spacing },
+    },
+  });
+  assert.equal(again.userProvided, true);
+  assert.equal(again.ok, true, JSON.stringify(again.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(again.bottom.bars.diameter, auto.bottom.bars.diameter);
+  assert.equal(again.bottom.bars.spacing, auto.bottom.bars.spacing);
+  close(again.bottom.bars.area, auto.bottom.bars.area, 1e-6, "main area");
+  close(again.bottom.d, auto.bottom.d, 1e-6, "d");
+  close(again.crack.width, auto.crack.width, 1e-6, "crack");
+  assert.equal(again.distribution.spacing, auto.distribution.spacing);
+});
+
+test("omitting the slab override keeps the automatic bars", () => {
+  const auto = designSlab(oneWaySlab());
+  const cleared = designSlab(oneWaySlab());
+  assert.equal(cleared.userProvided, undefined);
+  assert.equal(cleared.bottom.bars.spacing, auto.bottom.bars.spacing);
+  assert.equal(cleared.distribution.spacing, auto.distribution.spacing);
+  assert.equal(cleared.ok, auto.ok);
+});
+
+test("a closer main-bar spacing than the automatic choice still passes", () => {
+  const result = designSlab({
+    ...oneWaySlab(),
+    provided: {
+      bottom: { diameter: 12, spacing: 200 },
+      distribution: { diameter: 12, spacing: 400 },
+    },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+  assert.equal(result.bottom.bars.spacing, 200);
+  close(result.bottom.bars.area, (1000 * barArea(12)) / 200, 1e-6, "closer bars");
+  const steel = result.checks.find((item) => item.id === "bottom-steel");
+  assert.equal(steel.pass, true);
+});
+
+test("main bars wider than the spacing limit fail", () => {
+  const result = designSlab({
+    ...oneWaySlab(),
+    provided: {
+      bottom: { diameter: 12, spacing: 300 },
+      distribution: { diameter: 12, spacing: 400 },
+    },
+  });
+  assert.equal(result.ok, false);
+  const steel = result.checks.find((item) => item.id === "bottom-steel");
+  assert.equal(steel.pass, false);
+  assert.match(steel.detail, /exceeds the maximum|less than the required/);
+});
+
+test("secondary bars short of the minimum fail", () => {
+  const result = designSlab({
+    ...oneWaySlab(),
+    provided: {
+      bottom: { diameter: 12, spacing: 250 },
+      distribution: { diameter: 10, spacing: 400 },
+    },
+  });
+  assert.equal(result.ok, false);
+  const check = result.checks.find((item) => item.id === "distribution");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /less than the required|exceeds the maximum/);
+});
+
+test("each two-way bar set can be checked from its own size and spacing", () => {
+  const input = {
+    kind: "two-restrained", panel: "interior", h: 200, cover: 25, lx: 5000, ly: 6000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, ...LOAD,
+  };
+  const auto = designSlab(input);
+  assert.equal(auto.ok, true);
+  const again = designSlab({
+    ...input,
+    provided: {
+      bottom: { diameter: auto.bottom.bars.diameter, spacing: auto.bottom.bars.spacing },
+      top: { diameter: auto.top.bars.diameter, spacing: auto.top.bars.spacing },
+      bottomLong: { diameter: auto.bottomLong.bars.diameter, spacing: auto.bottomLong.bars.spacing },
+      topLong: { diameter: auto.topLong.bars.diameter, spacing: auto.topLong.bars.spacing },
+    },
+  });
+  assert.equal(again.ok, true, JSON.stringify(again.checks.filter((item) => !item.pass), null, 2));
+  const failed = designSlab({
+    ...input,
+    provided: {
+      bottom: { diameter: 12, spacing: 250 },
+      top: { diameter: 12, spacing: 250 },
+      bottomLong: { diameter: 12, spacing: 400 },
+      topLong: { diameter: 12, spacing: 250 },
+    },
+  });
+  assert.equal(failed.ok, false);
+  const check = failed.checks.find((item) => item.id === "bottom-long-steel");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /exceeds the maximum|less than the required/);
+});

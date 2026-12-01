@@ -1,7 +1,28 @@
 import { designSlab } from "./slab2013.js";
 
 const form = document.querySelector("#slab-form");
-const output = document.querySelector("#output");
+const summary = document.querySelector("#output-summary");
+const detail = document.querySelector("#output-detail");
+const panel = document.querySelector("#provided-panel");
+const providedNote = document.querySelector("#provided-note");
+const providedTag = document.querySelector("#provided-tag");
+const providedReadout = document.querySelector("#provided-readout");
+const providedReset = document.querySelector("#provided-reset");
+
+const barGroups = [
+  ["bottom", "prov-bottom", "prov-bottom-size", "prov-bottom-spacing"],
+  ["top", "prov-top", "prov-top-size", "prov-top-spacing"],
+  ["bottomLong", "prov-bottom-long", "prov-bottom-long-size", "prov-bottom-long-spacing"],
+  ["topLong", "prov-top-long", "prov-top-long-size", "prov-top-long-spacing"],
+  ["distribution", "prov-distribution", "prov-distribution-size", "prov-distribution-spacing"],
+].map(([key, block, size, spacing]) => ({
+  key,
+  block: document.querySelector(`#${block}`),
+  size: document.querySelector(`#${size}`),
+  spacing: document.querySelector(`#${spacing}`),
+}));
+
+let userProvided = false;
 
 function readForm() {
   const data = new FormData(form);
@@ -45,27 +66,52 @@ function showFields() {
   }
 }
 
+function barsOf(result, key) {
+  if (key === "distribution") return result.distribution && result.distribution.feasible ? result.distribution : null;
+  const section = result[key];
+  return section && section.bars && section.bars.feasible ? section.bars : null;
+}
+
+function readProvidedFields() {
+  const provided = {};
+  for (const group of barGroups) {
+    if (group.block.hidden || group.size.value === "" || group.spacing.value === "") continue;
+    provided[group.key] = { diameter: group.size.value, spacing: group.spacing.value };
+  }
+  return provided;
+}
+
 function render() {
   showFields();
   const raw = readForm();
   for (const key of ["h", "cover", "lx", "bar", "hagg", "fcu", "fy", "fyv", "qk", "gkFinish"]) {
     if (raw[key] === "" || Number.isNaN(Number(raw[key]))) {
-      output.innerHTML = `<div class="alert">Enter the thickness, cover, span, bar, aggregate, materials, live load and finishing load. Service load, βb and the concentrated load may be left blank.</div>`;
+      summary.innerHTML = `<div class="alert">Enter the thickness, cover, span, bar, aggregate, materials, live load and finishing load. Service load, βb and the concentrated load may be left blank.</div>`;
+      detail.innerHTML = "";
+      panel.hidden = true;
       return;
     }
   }
+  if (userProvided) raw.provided = readProvidedFields();
   const result = designSlab(raw);
-  output.innerHTML = renderResult(result);
+  const parts = renderResult(result);
+  summary.innerHTML = parts.summary;
+  detail.innerHTML = parts.detail;
+  updatePanel(result);
 }
 
 function renderResult(result) {
   if (!result.bottom && !result.top && !result.checks.length) {
-    return `<div class="alert">The spans and load could not be read. Two-way slabs need both spans.</div>`;
+    return {
+      summary: `<div class="alert">The spans and load could not be read. Two-way slabs need both spans.</div>`,
+      detail: "",
+    };
   }
   const groups = groupSteps(result.steps || []);
-  return `
-    ${verdict(result.ok, result.ok ? "The slab meets the code limits checked on this page." : "One or more items do not meet the code limits. Do not treat this result as an adequate design.")}
-    ${renderBars(result)}
+  const text = verdictText(result);
+  return {
+    summary: `${verdict(result.ok, text)}${renderBars(result)}`,
+    detail: `
     <section class="panel">
       <h2>Limit checks</h2>
       <div class="checks">${(result.checks || []).map(renderCheck).join("")}</div>
@@ -74,7 +120,49 @@ function renderResult(result) {
     <section class="panel">
       <h2>Notes</h2>
       ${renderNotes(result.notes)}
-    </section>`;
+    </section>`,
+  };
+}
+
+function verdictText(result) {
+  if (!userProvided) {
+    return result.ok
+      ? "The slab meets the code limits checked on this page."
+      : "One or more items do not meet the code limits. Do not treat this result as an adequate design.";
+  }
+  return result.ok
+    ? "The provided reinforcement meets the required steel and the detailing limits checked on this page."
+    : "The provided reinforcement does not meet the required steel or a detailing limit. Do not treat this result as an adequate design.";
+}
+
+function updatePanel(result) {
+  const anyBars = barGroups.some((group) => barsOf(result, group.key));
+  const show = Boolean(result && (anyBars || userProvided));
+  panel.hidden = !show;
+  if (!show) return;
+  const parts = [];
+  for (const group of barGroups) {
+    const bars = barsOf(result, group.key);
+    const section = group.key === "distribution" ? result.distribution : result[group.key];
+    const visible = userProvided ? Boolean(section) : Boolean(bars);
+    group.block.hidden = !visible;
+    if (!visible || !bars) continue;
+    if (!userProvided || group.size.value === "" || group.spacing.value === "") {
+      group.size.value = String(bars.diameter);
+      group.spacing.value = String(bars.spacing);
+    }
+    parts.push(`T${bars.diameter} at ${bars.spacing} mm`);
+  }
+  providedReadout.textContent = parts.join(" · ");
+  if (!userProvided) {
+    providedTag.hidden = true;
+    providedNote.textContent = "Automatic arrangement. Change a bar size or spacing to check your own reinforcement.";
+  } else {
+    providedTag.hidden = false;
+    providedTag.textContent = result.ok ? "Pass" : "Fail";
+    providedTag.className = `tag ${result.ok ? "pass" : "fail"}`;
+    providedNote.textContent = "Checking your bars. Reset returns to the automatic arrangement.";
+  }
 }
 
 function verdict(ok, text) {
@@ -163,4 +251,12 @@ function esc(value) {
 
 form.addEventListener("input", render);
 form.addEventListener("change", render);
+panel.addEventListener("input", () => {
+  userProvided = true;
+  render();
+});
+providedReset.addEventListener("click", () => {
+  userProvided = false;
+  render();
+});
 render();

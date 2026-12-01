@@ -381,6 +381,97 @@ function selectArrangement(data, pool, useK) {
   return null;
 }
 
+function columnProvided(input) {
+  if (!input || typeof input !== "object" || !input.provided || typeof input.provided !== "object") return null;
+  const source = input.provided.longitudinal || input.provided;
+  if (!source || typeof source !== "object" || source.diameter == null && source.count == null) return null;
+  if (source.diameter == null || source.count == null) return null;
+  return { diameter: source.diameter, count: source.count };
+}
+
+function wholeBarCount(value) {
+  const count = Number(value);
+  if (!Number.isFinite(count) || count < 1 || Math.abs(count - Math.round(count)) > 1e-6) return null;
+  return Math.round(count);
+}
+
+function assessArrangement(data, item, k) {
+  const local = buildActions(data, k, item.dPrime);
+  const nuz = axialCapacity(data.b, data.h, item.asc, data.fcu, data.fy);
+  const demand = resolveDemand(data, local, item);
+  const section = demand.axis === "x" ? item.aboutX : item.aboutY;
+  const capacity = momentCapacity({ ...section, fcu: data.fcu, fy: data.fy }, local.axialN);
+  const axialOk = local.axialN <= nuz + 1;
+  const momentOk = Boolean(capacity) && Number.isFinite(capacity.m) && Math.abs(capacity.m) + 1e-6 >= demand.moment * 1e6;
+  return { item, local, nuz, demand, capacity, axialOk, momentOk };
+}
+
+function layoutProblem(data, phi, nH, nB) {
+  const dPrime = data.cover + data.linkDia + phi / 2;
+  if (!(dPrime > 0) || dPrime * 2 >= data.b || dPrime * 2 >= data.h) {
+    return "the cover, link and bar diameter leave no room for the bars";
+  }
+  const alongB = centreSpacing(data.b, nH, dPrime);
+  const alongH = centreSpacing(data.h, 2 + nB, dPrime);
+  const clear = clearLimit(phi, data.hagg);
+  const reasons = [];
+  if (alongB - phi + 1e-9 < clear) reasons.push(`clear distance across b is ${fmt(alongB - phi, 0)} mm, below ${fmt(clear, 0)} mm`);
+  if (alongH - phi + 1e-9 < clear) reasons.push(`clear distance across h is ${fmt(alongH - phi, 0)} mm, below ${fmt(clear, 0)} mm`);
+  if (alongB > 150 + 1e-9) reasons.push(`centre spacing across b is ${fmt(alongB, 0)} mm, above 150 mm`);
+  if (alongH > 150 + 1e-9) reasons.push(`centre spacing across h is ${fmt(alongH, 0)} mm, above 150 mm`);
+  return reasons.join("; ");
+}
+
+/**
+ * Place a user-entered bar size and count with the same face rules as candidates():
+ * nH bars on each face across b, nB intermediate bars on each side, count = 2 nH + 2 nB.
+ * Layouts stay in that search order. The caller keeps the first that resists the actions.
+ */
+function userColumnLayouts(data, spec) {
+  const phi = Number(spec.diameter);
+  const count = wholeBarCount(spec.count);
+  if (!(phi > 0) || count == null) {
+    return { items: [], detail: "Enter a bar size and the number of bars." };
+  }
+  if (count < 4 || count % 2 !== 0) {
+    return {
+      items: [],
+      detail: `${count} bars cannot be arranged symmetrically. Use an even number, at least four.`,
+    };
+  }
+  const splits = [];
+  for (let nH = 2; nH <= 8; nH += 1) {
+    for (let nB = 0; nB <= 6; nB += 1) {
+      if (2 * nH + 2 * nB === count) splits.push({ nH, nB });
+    }
+  }
+  if (!splits.length) {
+    return {
+      items: [],
+      detail: `${count}T${fmt(phi, 0)} is outside the arrangements on this page. Each face across b can take 2 to 8 bars, with up to 6 intermediate bars on each side.`,
+    };
+  }
+  const items = [];
+  const failures = [];
+  for (const split of splits) {
+    const problem = layoutProblem(data, phi, split.nH, split.nB);
+    if (problem) {
+      failures.push(`${split.nH} bars on each face across b and ${split.nB} intermediate on each side: ${problem}`);
+      continue;
+    }
+    const item = arrangementFits({ ...data, phi, nH: split.nH, nB: split.nB });
+    if (item) items.push(item);
+    else failures.push(`${split.nH} bars on each face across b and ${split.nB} intermediate on each side: the bars do not fit the section`);
+  }
+  if (!items.length) {
+    return {
+      items: [],
+      detail: `${count}T${fmt(phi, 0)} does not meet the 150 mm restraint spacing or the clear-distance rule. ${failures[0] || ""}`.trim(),
+    };
+  }
+  return { items, detail: "" };
+}
+
 export function designColumn(input) {
   const checks = [];
   const notes = [];
@@ -501,41 +592,98 @@ export function designColumn(input) {
     text: "Nominal cover for durability depends on the exposure condition. No exposure class is entered, so Table 4.2 is not applied.",
   });
 
-  const pool = candidates(data);
-  if (!pool.length) {
-    checks.push({
-      id: "bars",
-      pass: false,
-      clause: "9.5.1 / 9.5.2.1",
-      detail: "No bar arrangement meets 0.8% to 6%, the 12 mm minimum, the link-diameter rule, the 150 mm restraint spacing and the clear-spacing rule.",
-    });
-    return { ok: false, checks, notes, steps, input: data };
-  }
-
+  const providedBars = columnProvided(input);
   const useK = slenderSomewhere || induceMinor;
-  let chosen = selectArrangement(data, pool, useK);
-  if (!chosen && useK) {
-    const fallback = selectArrangement(data, pool, false);
-    if (fallback) {
+  let chosen = null;
+  if (providedBars) {
+    const layouts = userColumnLayouts(data, providedBars);
+    if (!layouts.items.length) {
+      checks.push({
+        id: "bars",
+        pass: false,
+        clause: "9.5.1 / 9.5.2.2",
+        detail: layouts.detail,
+      });
+      return { ok: false, checks, notes, steps, input: data, userProvided: true };
+    }
+    const axialN = data.nKn * 1000;
+    let adoptedK1 = false;
+    for (const item of layouts.items) {
+      const k = arrangementK(data, item, axialN, useK);
+      let assessment = assessArrangement(data, item, k);
+      if (assessment.axialOk && assessment.momentOk) {
+        chosen = assessment;
+        adoptedK1 = false;
+        break;
+      }
+      if (!chosen) chosen = assessment;
+    }
+    if (!chosen.axialOk || !chosen.momentOk) {
+      if (useK) {
+        for (const item of layouts.items) {
+          const assessment = assessArrangement(data, item, 1);
+          if (assessment.axialOk && assessment.momentOk) {
+            chosen = assessment;
+            adoptedK1 = true;
+            break;
+          }
+        }
+      }
+    }
+    if (adoptedK1) {
       notes.push({
         clause: "6.2.1.3(a)",
         text: "K is taken as 1. Clause 6.2.1.3(a) allows that value, and it is conservative.",
       });
-      chosen = fallback;
     }
+    chosen.capacityOk = chosen.axialOk && chosen.momentOk;
+  } else {
+    const pool = candidates(data);
+    if (!pool.length) {
+      checks.push({
+        id: "bars",
+        pass: false,
+        clause: "9.5.1 / 9.5.2.1",
+        detail: "No bar arrangement meets 0.8% to 6%, the 12 mm minimum, the link-diameter rule, the 150 mm restraint spacing and the clear-spacing rule.",
+      });
+      return { ok: false, checks, notes, steps, input: data };
+    }
+
+    chosen = selectArrangement(data, pool, useK);
+    if (!chosen && useK) {
+      const fallback = selectArrangement(data, pool, false);
+      if (fallback) {
+        notes.push({
+          clause: "6.2.1.3(a)",
+          text: "K is taken as 1. Clause 6.2.1.3(a) allows that value, and it is conservative.",
+        });
+        chosen = fallback;
+      }
+    }
+
+    if (!chosen) {
+      const probeItem = pool[pool.length - 1];
+      const probe = buildActions(data, arrangementK(data, probeItem, data.nKn * 1000, useK), probeItem.dPrime);
+      recordActionSteps(steps, data, probe);
+      checks.push({
+        id: "capacity",
+        pass: false,
+        clause: "6.2.1.4(a)",
+        detail: "No arrangement within 0.8% to 6% resists the design axial force and moment.",
+      });
+      return { ok: false, checks, notes, steps, input: data, actions: probe };
+    }
+    chosen.capacityOk = true;
   }
 
-  if (!chosen) {
-    const probeItem = pool[pool.length - 1];
-    const probe = buildActions(data, arrangementK(data, probeItem, data.nKn * 1000, useK), probeItem.dPrime);
-    recordActionSteps(steps, data, probe);
+  if (!chosen.capacity) {
     checks.push({
       id: "capacity",
       pass: false,
       clause: "6.2.1.4(a)",
-      detail: "No arrangement within 0.8% to 6% resists the design axial force and moment.",
+      detail: "The provided bars do not balance the design axial force.",
     });
-    return { ok: false, checks, notes, steps, input: data, actions: probe };
+    return { ok: false, checks, notes, steps, input: data, userProvided: Boolean(providedBars) };
   }
 
   const { item, nuz, demand, capacity } = chosen;
@@ -552,15 +700,19 @@ export function designColumn(input) {
   addStep(steps, "Flexure", "Mcap", Math.abs(capacity.m) / 1e6, 2, "kNm", "6.2.1.4(a)", `About the ${demand.axis} axis`);
 
   const rho = item.asc / ac;
+  const capacityBase = `Mcap = ${fmt(Math.abs(capacity.m) / 1e6, 2)} kNm against M' = ${fmt(demand.moment, 2)} kNm. N = ${fmt(data.nKn, 1)} kN against Nuz = ${fmt(nuz / 1000, 1)} kN.`;
   checks.push({
     id: "capacity",
-    pass: true,
+    pass: chosen.capacityOk !== false,
     clause: "6.2.1.4(a)",
-    detail: `Mcap = ${fmt(Math.abs(capacity.m) / 1e6, 2)} kNm against M' = ${fmt(demand.moment, 2)} kNm. N = ${fmt(data.nKn, 1)} kN against Nuz = ${fmt(nuz / 1000, 1)} kN.`,
+    detail: chosen.capacityOk === false
+      ? `${capacityBase} The provided bars do not resist the design axial force and moment.`
+      : capacityBase,
   });
+  const steelOk = rho >= 0.008 - 1e-12 && rho <= 0.06 + 1e-12 && item.phi + 1e-9 >= 12 && item.count >= 4;
   checks.push({
     id: "steel-area",
-    pass: rho >= 0.008 - 1e-12 && rho <= 0.06 + 1e-12,
+    pass: steelOk,
     clause: "9.5.1",
     detail: `Asc / Ac = ${fmt(rho * 100, 2)}%. The limits used are 0.8% and 6% for a vertically cast column. Bars are ${item.phi} mm, at least 12 mm, and there are ${item.count}, at least four.`,
   });
@@ -620,8 +772,8 @@ export function designColumn(input) {
     text: "Concrete strain at the compression face is 0.0035, the value implied for fcu not above 60 N/mm². The stress block is Figure 6.1, as clause 6.2.1.4(a) allows through clause 6.1.2.4(a).",
   });
 
-  const ok = checks.every((item) => item.pass !== false);
-  return {
+  const ok = checks.every((check) => check.pass !== false);
+  const result = {
     ok,
     checks,
     notes,
@@ -643,6 +795,8 @@ export function designColumn(input) {
     shear,
     short,
   };
+  if (providedBars) result.userProvided = true;
+  return result;
 }
 
 function resolveDemand(data, actions, item) {

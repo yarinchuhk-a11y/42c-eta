@@ -1,4 +1,4 @@
-import { designBeam, spacingFieldFromCount } from "./cop2013.js";
+import { designBeam } from "./cop2013.js";
 
 const form = document.querySelector("#beam-form");
 const summary = document.querySelector("#output-summary");
@@ -10,11 +10,9 @@ const providedReadout = document.querySelector("#provided-readout");
 const providedReset = document.querySelector("#provided-reset");
 const compressionBlock = document.querySelector("#prov-compression");
 const tensionSize = document.querySelector("#prov-tension-size");
-const tensionSpacing = document.querySelector("#prov-tension-spacing");
-const tensionLayers = document.querySelector("#prov-tension-layers");
+const tensionCount = document.querySelector("#prov-tension-count");
 const compressionSize = document.querySelector("#prov-compression-size");
-const compressionSpacing = document.querySelector("#prov-compression-spacing");
-const compressionLayers = document.querySelector("#prov-compression-layers");
+const compressionCount = document.querySelector("#prov-compression-count");
 const linkSize = document.querySelector("#prov-link-size");
 const linkSpacing = document.querySelector("#prov-link-spacing");
 const linkLegs = document.querySelector("#prov-link-legs");
@@ -117,8 +115,7 @@ function readProvidedFields() {
   const provided = {
     tension: {
       diameter: tensionSize.value,
-      spacing: tensionSpacing.value,
-      layers: tensionLayers.value,
+      count: tensionCount.value,
     },
     links: {
       diameter: linkSize.value,
@@ -126,39 +123,28 @@ function readProvidedFields() {
       legs: linkLegs.value,
     },
   };
-  if (!compressionBlock.hidden) {
+  if (!compressionBlock.hidden && compressionSize.value !== "" && compressionCount.value !== "") {
     provided.compression = {
       diameter: compressionSize.value,
-      spacing: compressionSpacing.value,
-      layers: compressionLayers.value,
+      count: compressionCount.value,
     };
   }
   return provided;
 }
 
-function fillBarFields(size, spacing, layers, bars, result) {
-  if (!bars || !bars.feasible || !result.input) {
+function fillCount(size, count, bars) {
+  if (!bars || !bars.feasible) {
     size.value = "";
-    spacing.value = "";
-    layers.value = "1";
+    count.value = "";
     return;
   }
-  const linkDia = result.linkDiameterUsed || result.input.linkDia;
   size.value = String(bars.diameter);
-  layers.value = String(bars.layers || 1);
-  const centres = spacingFieldFromCount({
-    b: result.input.b,
-    cover: result.input.cover,
-    linkDia,
-    diameter: bars.diameter,
-    count: bars.countPerLayer,
-  });
-  spacing.value = centres == null ? "" : String(centres);
+  count.value = String(bars.countPerLayer * (bars.layers || 1));
 }
 
 function fillFromResult(result) {
-  fillBarFields(tensionSize, tensionSpacing, tensionLayers, result.tension, result);
-  fillBarFields(compressionSize, compressionSpacing, compressionLayers, result.compression, result);
+  fillCount(tensionSize, tensionCount, result.tension);
+  fillCount(compressionSize, compressionCount, result.compression);
   if (result.links && result.links.feasible) {
     linkSize.value = String(result.links.diameter);
     linkSpacing.value = String(result.links.spacing);
@@ -183,13 +169,13 @@ function updatePanel(result) {
   const showCompression = Boolean(result.flexure && result.flexure.mode === "double");
   if (!userProvided) fillFromResult(result);
   compressionBlock.hidden = !showCompression;
-  if (userProvided && showCompression && compressionSize.value === "") {
-    fillBarFields(compressionSize, compressionSpacing, compressionLayers, result.compression, result);
+  if (showCompression && compressionCount.value === "") {
+    fillCount(compressionSize, compressionCount, result.compression);
   }
   providedReadout.textContent = readoutText(result);
   if (!userProvided) {
     providedTag.hidden = true;
-    providedNote.textContent = "Automatic arrangement. Change a bar size or spacing to check your own reinforcement.";
+    providedNote.textContent = "Automatic arrangement. Change a bar size or the number of bars, or the links, to check your own reinforcement.";
   } else {
     providedTag.hidden = false;
     providedTag.textContent = result.ok ? "Pass" : "Fail";

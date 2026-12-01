@@ -104,7 +104,56 @@
       </section>
     </form>
 
-    <div id="output" aria-live="polite"></div>
+    <div id="output-summary" aria-live="polite"></div>
+
+    <section class="panel provided-panel" id="provided-panel" hidden>
+      <div class="provided-head">
+        <h2>Provided reinforcement</h2>
+        <div class="tag" id="provided-tag" hidden>Pass</div>
+        <button type="button" class="provided-reset" id="provided-reset">Reset to automatic</button>
+      </div>
+      <p class="lede" id="provided-note">Automatic arrangement. Change a bar size or spacing to check your own reinforcement.</p>
+      <div class="grid">
+        <div id="prov-bottom" class="span-2" hidden>
+          <h3 class="group-label">Sagging lx</h3>
+          <div class="grid">
+            <label class="field"><span>Bar size <i class="sym">φ</i></span><span class="control"><input id="prov-bottom-size" inputmode="decimal" autocomplete="off" aria-label="Sagging lx bar size"><small>mm</small></span></label>
+            <label class="field"><span>Spacing</span><span class="control"><input id="prov-bottom-spacing" inputmode="decimal" autocomplete="off" aria-label="Sagging lx spacing"><small>mm</small></span></label>
+          </div>
+        </div>
+        <div id="prov-top" class="span-2" hidden>
+          <h3 class="group-label">Hogging lx</h3>
+          <div class="grid">
+            <label class="field"><span>Bar size <i class="sym">φ</i></span><span class="control"><input id="prov-top-size" inputmode="decimal" autocomplete="off" aria-label="Hogging lx bar size"><small>mm</small></span></label>
+            <label class="field"><span>Spacing</span><span class="control"><input id="prov-top-spacing" inputmode="decimal" autocomplete="off" aria-label="Hogging lx spacing"><small>mm</small></span></label>
+          </div>
+        </div>
+        <div id="prov-bottom-long" class="span-2" hidden>
+          <h3 class="group-label">Sagging ly</h3>
+          <div class="grid">
+            <label class="field"><span>Bar size <i class="sym">φ</i></span><span class="control"><input id="prov-bottom-long-size" inputmode="decimal" autocomplete="off" aria-label="Sagging ly bar size"><small>mm</small></span></label>
+            <label class="field"><span>Spacing</span><span class="control"><input id="prov-bottom-long-spacing" inputmode="decimal" autocomplete="off" aria-label="Sagging ly spacing"><small>mm</small></span></label>
+          </div>
+        </div>
+        <div id="prov-top-long" class="span-2" hidden>
+          <h3 class="group-label">Hogging ly</h3>
+          <div class="grid">
+            <label class="field"><span>Bar size <i class="sym">φ</i></span><span class="control"><input id="prov-top-long-size" inputmode="decimal" autocomplete="off" aria-label="Hogging ly bar size"><small>mm</small></span></label>
+            <label class="field"><span>Spacing</span><span class="control"><input id="prov-top-long-spacing" inputmode="decimal" autocomplete="off" aria-label="Hogging ly spacing"><small>mm</small></span></label>
+          </div>
+        </div>
+        <div id="prov-distribution" class="span-2" hidden>
+          <h3 class="group-label">Secondary</h3>
+          <div class="grid">
+            <label class="field"><span>Bar size <i class="sym">φ</i></span><span class="control"><input id="prov-distribution-size" inputmode="decimal" autocomplete="off" aria-label="Secondary bar size"><small>mm</small></span></label>
+            <label class="field"><span>Spacing</span><span class="control"><input id="prov-distribution-spacing" inputmode="decimal" autocomplete="off" aria-label="Secondary spacing"><small>mm</small></span></label>
+          </div>
+        </div>
+      </div>
+      <p class="lede" id="provided-readout"></p>
+    </section>
+
+    <div id="output-detail"></div>
 
     <footer class="foot">
       <p>To the Code of Practice for Structural Use of Concrete 2013 (2020 Edition, amended to April 2024).</p>

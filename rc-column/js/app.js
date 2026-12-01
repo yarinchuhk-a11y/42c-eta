@@ -1,7 +1,17 @@
 import { designColumn } from "./column2013.js";
 
 const form = document.querySelector("#column-form");
-const output = document.querySelector("#output");
+const summary = document.querySelector("#output-summary");
+const detail = document.querySelector("#output-detail");
+const panel = document.querySelector("#provided-panel");
+const providedNote = document.querySelector("#provided-note");
+const providedTag = document.querySelector("#provided-tag");
+const providedReadout = document.querySelector("#provided-readout");
+const providedReset = document.querySelector("#provided-reset");
+const barSize = document.querySelector("#prov-bar-size");
+const barCount = document.querySelector("#prov-bar-count");
+
+let userProvided = false;
 
 function readForm() {
   const data = new FormData(form);
@@ -48,19 +58,29 @@ function render() {
   const raw = readForm();
   for (const key of ["b", "h", "cover", "linkDia", "hagg", "fcu", "fy", "fyv", "lo", "n", "mx2", "mx1", "my2", "my1"]) {
     if (raw[key] === "" || Number.isNaN(Number(raw[key]))) {
-      output.innerHTML = `<div class="alert">Enter the section, clear height, materials, axial force and both end moments. Shear may be left blank.</div>`;
+      summary.innerHTML = `<div class="alert">Enter the section, clear height, materials, axial force and both end moments. Shear may be left blank.</div>`;
+      detail.innerHTML = "";
+      panel.hidden = true;
       return;
     }
   }
-  output.innerHTML = renderResult(designColumn(raw));
+  if (userProvided && barSize.value !== "" && barCount.value !== "") {
+    raw.provided = { longitudinal: { diameter: barSize.value, count: barCount.value } };
+  }
+  const result = designColumn(raw);
+  const parts = renderResult(result);
+  summary.innerHTML = parts.summary;
+  detail.innerHTML = parts.detail;
+  updatePanel(result);
 }
 
 function renderResult(result) {
   const groups = groupSteps(result.steps || []);
   const failed = (result.checks || []).some((item) => item.pass === false);
-  return `
-    ${verdict(!failed && result.ok, result.ok ? "The column meets the code limits checked on this page." : "One or more items do not meet the code limits. Do not treat this result as an adequate design.")}
-    ${renderSummary(result)}
+  const text = verdictText(result);
+  return {
+    summary: `${verdict(!failed && result.ok, text)}${renderSummary(result)}`,
+    detail: `
     ${renderSection(result)}
     <section class="panel">
       <h2>Limit checks</h2>
@@ -70,7 +90,42 @@ function renderResult(result) {
     <section class="panel">
       <h2>Notes</h2>
       ${renderNotes(result.notes)}
-    </section>`;
+    </section>`,
+  };
+}
+
+function verdictText(result) {
+  if (!userProvided) {
+    return result.ok
+      ? "The column meets the code limits checked on this page."
+      : "One or more items do not meet the code limits. Do not treat this result as an adequate design.";
+  }
+  return result.ok
+    ? "The provided reinforcement meets the required steel and the detailing limits checked on this page."
+    : "The provided reinforcement does not meet the required steel or a detailing limit. Do not treat this result as an adequate design.";
+}
+
+function updatePanel(result) {
+  const show = Boolean(result && (result.steel || userProvided));
+  panel.hidden = !show;
+  if (!show) return;
+  if (result.steel && (!userProvided || barSize.value === "" || barCount.value === "")) {
+    barSize.value = String(result.steel.diameter);
+    barCount.value = String(result.steel.count);
+  }
+  const failed = (result.checks || []).find((item) => item.pass === false);
+  providedReadout.textContent = result.steel
+    ? `${result.steel.count}T${result.steel.diameter}. ${result.steel.layout}.`
+    : (failed ? failed.detail : "");
+  if (!userProvided) {
+    providedTag.hidden = true;
+    providedNote.textContent = "Automatic arrangement. Change the bar size or the number of bars to check your own reinforcement.";
+  } else {
+    providedTag.hidden = false;
+    providedTag.textContent = result.ok ? "Pass" : "Fail";
+    providedTag.className = `tag ${result.ok ? "pass" : "fail"}`;
+    providedNote.textContent = "Checking your bars. Reset returns to the automatic arrangement.";
+  }
 }
 
 function renderSummary(result) {
@@ -200,4 +255,12 @@ function update() {
 
 form.addEventListener("input", update);
 form.addEventListener("change", update);
+panel.addEventListener("input", () => {
+  userProvided = true;
+  update();
+});
+providedReset.addEventListener("click", () => {
+  userProvided = false;
+  update();
+});
 update();

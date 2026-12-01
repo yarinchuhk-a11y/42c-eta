@@ -425,20 +425,10 @@ function officeBeam(overrides = {}) {
 }
 
 function providedFrom(result) {
-  const linkDia = result.linkDiameterUsed;
-  const input = result.input;
-  const field = (bars) => spacingFieldFromCount({
-    b: input.b,
-    cover: input.cover,
-    linkDia,
-    diameter: bars.diameter,
-    count: bars.countPerLayer,
-  });
   const provided = {
     tension: {
       diameter: result.tension.diameter,
-      layers: result.tension.layers,
-      spacing: field(result.tension),
+      count: result.tension.countPerLayer * result.tension.layers,
     },
     links: {
       diameter: result.links.diameter,
@@ -449,8 +439,7 @@ function providedFrom(result) {
   if (result.compression && result.compression.feasible) {
     provided.compression = {
       diameter: result.compression.diameter,
-      layers: result.compression.layers,
-      spacing: field(result.compression),
+      count: result.compression.countPerLayer * result.compression.layers,
     };
   }
   return provided;
@@ -511,12 +500,13 @@ test("provided tension short of the required area fails", () => {
   const result = designBeam({
     ...officeBeam(),
     provided: {
-      tension: { diameter: 12, spacing: 150, layers: 1 },
+      tension: { diameter: 12, count: 3 },
       links: { diameter: 10, spacing: 200, legs: 2 },
     },
   });
   assert.equal(result.ok, false);
   assert.ok(result.tension.feasible);
+  assert.equal(result.tension.layers, 1);
   assert.ok(result.tension.area + 1e-6 < result.flexure.As);
   const check = result.checks.find((item) => item.id === "tension-fit");
   assert.equal(check.pass, false);
@@ -527,15 +517,58 @@ test("provided bars closer than the minimum clear distance fail even when the ar
   const result = designBeam({
     ...officeBeam(),
     provided: {
-      tension: { diameter: 25, spacing: 40, layers: 1 },
+      tension: { diameter: 25, count: 5 },
       links: { diameter: 10, spacing: 200, legs: 2 },
     },
   });
   assert.equal(result.ok, false);
+  assert.equal(result.tension.layers, 1);
   assert.ok(result.tension.area > result.flexure.As);
   const check = result.checks.find((item) => item.id === "tension-fit");
   assert.equal(check.pass, false);
   assert.match(check.detail, /less than the minimum/);
+});
+
+test("a bar count that does not fit in one layer is arranged in equal layers", () => {
+  const result = designBeam({
+    ...officeBeam(),
+    provided: {
+      tension: { diameter: 20, count: 6 },
+      links: { diameter: 10, spacing: 200, legs: 2 },
+    },
+  });
+  assert.equal(result.tension.layers, 2);
+  assert.equal(result.tension.countPerLayer, 3);
+  assert.equal(result.tension.text, "6T20 (2 layers, 3 per layer)");
+  assert.equal(result.tension.spacingOk, true);
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+});
+
+test("more tension bars than the automatic arrangement still pass when they fit", () => {
+  const result = designBeam({
+    ...officeBeam(),
+    provided: {
+      tension: { diameter: 25, count: 4 },
+      links: { diameter: 10, spacing: 400, legs: 2 },
+    },
+  });
+  assert.equal(result.tension.layers, 1);
+  assert.equal(result.tension.countPerLayer, 4);
+  assert.equal(result.ok, true, JSON.stringify(result.checks.filter((item) => !item.pass), null, 2));
+});
+
+test("compression bars are entered as a size and a number", () => {
+  const input = officeBeam({ M: 900, V: 260 });
+  const auto = designBeam(input);
+  assert.equal(auto.flexure.mode, "double");
+  const provided = providedFrom(auto);
+  provided.compression.count = 2;
+  provided.compression.diameter = 12;
+  const result = designBeam({ ...input, provided });
+  assert.equal(result.ok, false);
+  const check = result.checks.find((item) => item.id === "as-prime-min");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /Provided/);
 });
 
 test("link spacing wider than the detailing limit fails", () => {
