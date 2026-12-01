@@ -1,4 +1,5 @@
 import { designBeam } from "./cop2013.js";
+import { createFieldBook, keepFormDraft } from "./field-edit.js";
 
 const form = document.querySelector("#beam-form");
 const summary = document.querySelector("#output-summary");
@@ -18,6 +19,19 @@ const linkSpacing = document.querySelector("#prov-link-spacing");
 const linkLegs = document.querySelector("#prov-link-legs");
 
 let userProvided = false;
+const fields = createFieldBook();
+const providedInputs = [
+  tensionSize, tensionCount, compressionSize, compressionCount, linkSize, linkSpacing, linkLegs,
+];
+
+function assignField(input, value) {
+  fields.applyCalculated(input, value, { focused: document.activeElement === input });
+}
+
+function providedText(input) {
+  const text = fields.textForCalculation(input);
+  return text == null ? input.value : text;
+}
 
 function readForm() {
   const data = new FormData(form);
@@ -114,41 +128,45 @@ function verdictText(result) {
 function readProvidedFields() {
   const provided = {
     tension: {
-      diameter: tensionSize.value,
-      count: tensionCount.value,
+      diameter: providedText(tensionSize),
+      count: providedText(tensionCount),
     },
     links: {
-      diameter: linkSize.value,
-      spacing: linkSpacing.value,
+      diameter: providedText(linkSize),
+      spacing: providedText(linkSpacing),
       legs: linkLegs.value,
     },
   };
-  if (!compressionBlock.hidden && compressionSize.value !== "" && compressionCount.value !== "") {
-    provided.compression = {
-      diameter: compressionSize.value,
-      count: compressionCount.value,
-    };
+  if (!compressionBlock.hidden) {
+    const diameter = fields.textForCalculation(compressionSize);
+    const count = fields.textForCalculation(compressionCount);
+    if (diameter != null && count != null) provided.compression = { diameter, count };
   }
   return provided;
 }
 
 function fillCount(size, count, bars) {
+  const sizeFocused = document.activeElement === size;
+  const countFocused = document.activeElement === count;
+  const owned = fields.isEdited(size) || fields.isEdited(count) || sizeFocused || countFocused;
   if (!bars || !bars.feasible) {
-    size.value = "";
-    count.value = "";
+    if (!owned) {
+      fields.clearCalculated(size);
+      fields.clearCalculated(count);
+    }
     return;
   }
-  size.value = String(bars.diameter);
-  count.value = String(bars.countPerLayer * (bars.layers || 1));
+  assignField(size, bars.diameter);
+  assignField(count, bars.countPerLayer * (bars.layers || 1));
 }
 
 function fillFromResult(result) {
   fillCount(tensionSize, tensionCount, result.tension);
   fillCount(compressionSize, compressionCount, result.compression);
   if (result.links && result.links.feasible) {
-    linkSize.value = String(result.links.diameter);
-    linkSpacing.value = String(result.links.spacing);
-    linkLegs.value = String(result.links.legs);
+    assignField(linkSize, result.links.diameter);
+    assignField(linkSpacing, result.links.spacing);
+    assignField(linkLegs, result.links.legs);
   }
 }
 
@@ -346,13 +364,27 @@ function esc(value) {
   }[char]));
 }
 
+function isTextInput(node) {
+  if (!node || node.tagName !== "INPUT") return false;
+  const type = String(node.type || "text").toLowerCase();
+  return type !== "button" && type !== "submit" && type !== "reset" && type !== "checkbox" && type !== "radio";
+}
+
 form.addEventListener("input", render);
-panel.addEventListener("input", () => {
+keepFormDraft(form);
+panel.addEventListener("input", (event) => {
+  const target = event.target;
+  if (isTextInput(target) || (target && target.tagName === "SELECT")) fields.noteEdit(target);
   userProvided = true;
   render();
 });
+panel.addEventListener("focusout", (event) => {
+  if (!isTextInput(event.target)) return;
+  if (fields.finishEdit(event.target)) render();
+});
 providedReset.addEventListener("click", () => {
   userProvided = false;
+  fields.releaseAll(providedInputs);
   render();
 });
 render();

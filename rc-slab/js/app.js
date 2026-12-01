@@ -1,4 +1,5 @@
 import { designSlab } from "./slab2013.js";
+import { createFieldBook, keepFormDraft } from "../../rc-beam/js/field-edit.js";
 
 const form = document.querySelector("#slab-form");
 const summary = document.querySelector("#output-summary");
@@ -23,6 +24,11 @@ const barGroups = [
 }));
 
 let userProvided = false;
+const fields = createFieldBook();
+
+function assignField(input, value) {
+  fields.applyCalculated(input, value, { focused: document.activeElement === input });
+}
 
 function readForm() {
   const data = new FormData(form);
@@ -75,8 +81,11 @@ function barsOf(result, key) {
 function readProvidedFields() {
   const provided = {};
   for (const group of barGroups) {
-    if (group.block.hidden || group.size.value === "" || group.spacing.value === "") continue;
-    provided[group.key] = { diameter: group.size.value, spacing: group.spacing.value };
+    if (group.block.hidden) continue;
+    const diameter = fields.textForCalculation(group.size);
+    const spacing = fields.textForCalculation(group.spacing);
+    if (diameter == null || spacing == null) continue;
+    provided[group.key] = { diameter, spacing };
   }
   return provided;
 }
@@ -147,10 +156,8 @@ function updatePanel(result) {
     const visible = userProvided ? Boolean(section) : Boolean(bars);
     group.block.hidden = !visible;
     if (!visible || !bars) continue;
-    if (!userProvided || group.size.value === "" || group.spacing.value === "") {
-      group.size.value = String(bars.diameter);
-      group.spacing.value = String(bars.spacing);
-    }
+    assignField(group.size, bars.diameter);
+    assignField(group.spacing, bars.spacing);
     parts.push(`T${bars.diameter} at ${bars.spacing} mm`);
   }
   providedReadout.textContent = parts.join(" · ");
@@ -249,14 +256,27 @@ function esc(value) {
   }[char]));
 }
 
+function isTextInput(node) {
+  if (!node || node.tagName !== "INPUT") return false;
+  const type = String(node.type || "text").toLowerCase();
+  return type !== "button" && type !== "submit" && type !== "reset" && type !== "checkbox" && type !== "radio";
+}
+
 form.addEventListener("input", render);
 form.addEventListener("change", render);
-panel.addEventListener("input", () => {
+keepFormDraft(form);
+panel.addEventListener("input", (event) => {
+  if (isTextInput(event.target)) fields.noteEdit(event.target);
   userProvided = true;
   render();
 });
+panel.addEventListener("focusout", (event) => {
+  if (!isTextInput(event.target)) return;
+  if (fields.finishEdit(event.target)) render();
+});
 providedReset.addEventListener("click", () => {
   userProvided = false;
+  fields.releaseAll(barGroups.flatMap((group) => [group.size, group.spacing]));
   render();
 });
 render();
