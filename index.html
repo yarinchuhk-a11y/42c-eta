@@ -296,6 +296,7 @@
       color: var(--amber-soft);
     }
     .card.missed .label { color: var(--danger); }
+    .card.departed .label { color: var(--warn); }
     .leave .schednote {
       margin-top: 4px;
       color: var(--amber-soft);
@@ -641,7 +642,7 @@
     </main>
 
     <footer id="footerNote">
-      實時到站來自九巴。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 4。
+      實時到站來自九巴。離開時間過咗但未到上車站會標「趕唔切」。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 5。
     </footer>
   </div>
 
@@ -726,7 +727,7 @@
         journeyUrl: "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx?action=getjtbyfromtostop&route=42C&bound=2&serviceType=1&seq1=1&seq2=11",
         journeyFallbackSec: 948,
         emptyText: "呢個時間未有往青衣（長亨邨）嘅 42C 到站時間。可能已經過咗尾班，或者到站同時間表都未有。",
-        footer: "放工：鑽石山站（龍翔道）往青衣（長亨邨）。建議離開公司時間 = 到站減 13 分鐘（萬禧廣場 19 樓：升降機、步行及站頭預留）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 4。"
+        footer: "放工：鑽石山站（龍翔道）往青衣（長亨邨）。建議離開公司時間 = 到站減 13 分鐘（萬禧廣場 19 樓：升降機、步行及站頭預留）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間過咗但未到上車站嘅班次會標「趕唔切」，實時同時間表都留。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」，最多留最近三班，唔會計入趕得切嗰三班。之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 5。"
       },
       work: {
         id: "work",
@@ -745,7 +746,7 @@
         journeyUrl: "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx?action=getjtbyfromtostop&route=42C&bound=1&serviceType=1&seq1=1&seq2=9",
         journeyFallbackSec: 1071,
         emptyText: "呢個時間未有往藍田嘅 42C 到站時間。可能已經過咗尾班，或者到站同時間表都未有。",
-        footer: "返工：青衣轉車站（長安總站）往藍田站（經新蒲崗）。建議離開屋企時間 = 到站減 5 分鐘（青泰苑行去車站約 350 米，再加少少站頭時間）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間已經過咗嘅實時班次最多留一班；之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 4。"
+        footer: "返工：青衣轉車站（長安總站）往藍田站（經新蒲崗）。建議離開屋企時間 = 到站減 5 分鐘（青泰苑行去車站約 350 米，再加少少站頭時間）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間過咗但未到上車站嘅班次會標「趕唔切」，實時同時間表都留。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」，最多留最近三班，唔會計入趕得切嗰三班。之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 5。"
       }
     };
 
@@ -1050,25 +1051,35 @@
       if (detailOpen) paintDetail(new Date());
     }
 
+    function rideLookbackMs() {
+      const sec = legSeconds();
+      if (!Number.isFinite(sec) || sec <= 0) return PAST_GRACE_MS;
+      return Math.round(sec) * 1000;
+    }
+
     function selectBoard(payload, now) {
       const rows = payload && Array.isArray(payload.data) ? payload.data : [];
       const m = currentMode();
+      const lookbackMs = rideLookbackMs();
+      const rideSec = legSeconds();
       const live = Core.parseLiveRows(rows, {
         dir: m.dir,
         now: now,
-        pastGraceMs: PAST_GRACE_MS,
+        pastGraceMs: lookbackMs,
         destFallback: m.destFallback
       });
       const scheduled = Core.scheduledArrivals({
         direction: m.scheduleDirection,
         now: now,
-        journeySec: journeySeconds()
+        journeySec: journeySeconds(),
+        lookbackMs: lookbackMs
       });
       const cards = Core.buildBoard({
         live: live,
         scheduled: scheduled,
         now: now,
-        leaveAheadMin: m.leaveAheadMin
+        leaveAheadMin: m.leaveAheadMin,
+        rideJourneySec: Number.isFinite(rideSec) && rideSec > 0 ? Math.round(rideSec) : undefined
       });
       for (const card of cards) {
         if (!card.dest) card.dest = m.destFallback;
@@ -1086,11 +1097,18 @@
 
     function presentCards(cards) {
       let catchableSeen = 0;
+      let lateHeroUsed = false;
       const mixed = cards.some(function (card) { return card.source === "schedule"; })
         && cards.some(function (card) { return card.source === "live"; });
+      const hasCatchable = cards.some(function (card) { return !card.departed && !card.late; });
       return cards.map(function (card) {
+        if (card.departed) {
+          return Object.assign({}, card, { label: "已開出", hero: false, mixed: mixed });
+        }
         if (card.late) {
-          return Object.assign({}, card, { label: "趕唔切", hero: cards.length === 1, mixed: mixed });
+          const hero = !hasCatchable && !lateHeroUsed;
+          lateHeroUsed = lateHeroUsed || hero;
+          return Object.assign({}, card, { label: "趕唔切", hero: hero, mixed: mixed });
         }
         const view = Object.assign({}, card, {
           label: catchableSeen === 0 ? "下一班" : "之後",
@@ -1102,10 +1120,17 @@
       });
     }
 
+    function agoLabel(eta, now) {
+      const mins = Math.floor((now.getTime() - eta.getTime()) / 60000);
+      if (mins <= 0) return "剛剛開出";
+      return mins + " 分鐘前開出";
+    }
+
     function cardHtml(item, index, now) {
       const hero = !!item.hero;
       const label = item.label;
       const leave = leaveInfo(item.eta, now);
+      const departed = !!item.departed;
       let badges = "";
       if (item.source === "schedule") badges += '<span class="badge sched">時間表</span>';
       else if (item.mixed) badges += '<span class="badge live">實時</span>';
@@ -1113,12 +1138,18 @@
       const extra = item.source === "schedule"
         ? '<div class="h schednote">' + escapeHtml(scheduleNote(item)) + "</div>"
         : "";
-      const aria = label + " " + formatClock(item.eta, false) + "，打開地圖睇行路時間";
+      const hint = departed
+        ? "呢班已經離開上車站。入去撳「已上車」睇預計落車時間。"
+        : leave.hint + " · " + currentMode().leaveHintPlace;
+      const aria = departed
+        ? label + " " + formatClock(item.eta, false) + "，打開睇預計落車時間"
+        : label + " " + formatClock(item.eta, false) + "，打開地圖睇行路時間";
+      const tone = departed ? " departed" : (item.late ? " missed" : "");
       return (
-        '<article class="card tappable' + (hero ? " first" : "") + (item.late ? " missed" : "") + '" data-idx="' + index + '" role="button" tabindex="0" aria-label="' + escapeHtml(aria) + '">' +
+        '<article class="card tappable' + (hero ? " first" : "") + tone + '" data-idx="' + index + '" role="button" tabindex="0" aria-label="' + escapeHtml(aria) + '">' +
           '<div class="card-top">' +
             '<span class="label">' + escapeHtml(label) + "</span>" +
-            '<span class="mins">' + escapeHtml(remainingLabel(item.eta, now)) + "</span>" +
+            '<span class="mins">' + escapeHtml(departed ? agoLabel(item.eta, now) : remainingLabel(item.eta, now)) + "</span>" +
           "</div>" +
           (badges ? '<div>' + badges + "</div>" : "") +
           '<div class="eta">' + escapeHtml(formatClock(item.eta, false)) + "</div>" +
@@ -1126,10 +1157,10 @@
           '<div class="leave' + (leave.late ? " late" : "") + '">' +
             '<div class="k">' + escapeHtml(currentMode().leaveLabel) + "</div>" +
             '<div class="v">' + escapeHtml(leave.timeText) + "</div>" +
-            '<div class="h">' + escapeHtml(leave.hint) + " · " + escapeHtml(currentMode().leaveHintPlace) + "</div>" +
+            '<div class="h">' + escapeHtml(hint) + "</div>" +
             extra +
           "</div>" +
-          '<div class="tap-hint">睇地圖同埋行路時間</div>' +
+          '<div class="tap-hint">' + (departed ? "睇預計落車時間" : "睇地圖同埋行路時間") + "</div>" +
         "</article>"
       );
     }
@@ -1299,7 +1330,8 @@
         label: card.label,
         remark: card.remark || "",
         journeySec: card.journeySec || null,
-        late: !!card.late
+        late: !!card.late,
+        departed: !!card.departed
       };
     }
 
@@ -1331,10 +1363,13 @@
         detail.snapshot.remark = card.remark || "";
         detail.snapshot.journeySec = card.journeySec || detail.snapshot.journeySec;
         detail.snapshot.late = !!card.late;
+        detail.snapshot.departed = !!card.departed;
         detail.snapshot.source = card.source;
         if (card.departure) detail.snapshot.departureMs = card.departure.getTime();
         detail.unmatched = false;
       } else {
+        // The opened trip stays usable for 已上車 and 預計落車時間
+        // after it leaves the board. Do not clear snapshot.etaMs.
         detail.unmatched = true;
       }
       paintDetail(now);
@@ -1819,7 +1854,7 @@
 
       let foot = "預計落車時間只採用九巴落車站實時到站。未開出之前，如果未有實時到站，先用上車站時間加九巴公布行車時間。已經喺車上又未有實時到站，就唔會自己估一個鐘點。";
       if (userFix && userFix.accuracy != null) foot += "定位誤差約 " + Math.round(userFix.accuracy) + " 米。";
-      foot += "版 4。";
+      foot += "版 5。";
       setText("detailFoot", foot);
 
       drawStopMarker();
@@ -1975,7 +2010,7 @@
 
       let foot = "呢頁用你而家嘅定位計行去車站，同張卡「到站減 " + currentMode().leaveAheadMin + " 分鐘」係兩件事。";
       if (userFix && userFix.accuracy != null) foot += "定位誤差約 " + Math.round(userFix.accuracy) + " 米。";
-      foot += "計行路時會將你嘅位置同車站交俾公開步行路線服務，呢頁唔會儲存。版 4。";
+      foot += "計行路時會將你嘅位置同車站交俾公開步行路線服務，呢頁唔會儲存。版 5。";
       setText("detailFoot", foot);
     }
 

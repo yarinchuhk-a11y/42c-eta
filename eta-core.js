@@ -5,6 +5,15 @@
    Department GTFS headway feed, plus KMB's published journey time from
    the terminus to this stop.
 
+   A trip whose leave time has passed, but which has not reached the
+   boarding stop, stays on the board from both sources. A trip that has
+   already left the boarding stop also stays selectable while that
+   arrival is still inside KMB's published journey time from the boarding
+   stop to the alighting stop, so someone already on the bus can open it.
+   Already-departed trips are capped and do not take the places of buses
+   whose leave time is still ahead. Clock times are only a live ETA or a
+   terminus departure plus that published journey time.
+
    The GTFS file does not publish a clock time at 鑽石山 or 長安.
    It publishes a single headway for each terminus window (not a range).
    Departures are that window's start, then every headway, strictly
@@ -28,6 +37,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   var TZ = "Asia/Hong_Kong";
   var CATCHABLE_LIMIT = 3;
+  var DEPARTED_LIMIT = 3;
   var SCHEDULE_MATCH_MS = 4 * 60 * 1000;
   var PAST_GRACE_MS = 5000;
   var SCHEDULE_HORIZON_MS = 3 * 60 * 60 * 1000;
@@ -191,6 +201,7 @@
     var now = opts.now;
     var journeySec = Number(opts.journeySec);
     var horizonMs = opts.horizonMs == null ? SCHEDULE_HORIZON_MS : opts.horizonMs;
+    var lookbackMs = opts.lookbackMs == null ? 30 * 60 * 1000 : opts.lookbackMs;
     if (!Number.isFinite(journeySec) || journeySec <= 0) return [];
     var today = hkYmd(now);
     var days = [shiftYmd(today, -1), today];
@@ -203,7 +214,7 @@
       for (var i = 0; i < deps.length; i++) {
         var dep = dateFromHKClock(ymd, deps[i] * 60);
         var eta = new Date(dep.getTime() + Math.round(journeySec) * 1000);
-        if (eta.getTime() < now.getTime() - 30 * 60 * 1000) continue;
+        if (eta.getTime() < now.getTime() - lookbackMs) continue;
         if (eta.getTime() > now.getTime() + horizonMs) continue;
         arrivals.push({
           eta: eta,
@@ -253,86 +264,106 @@
     return items;
   }
 
+  function copyTrip(item, flags) {
+    var card = {
+      dest: item.dest || "",
+      eta: item.eta,
+      remark: item.remark || "",
+      source: item.source === "schedule" ? "schedule" : "live",
+      late: !!flags.late,
+      departed: !!flags.departed
+    };
+    if (item.etaSeq != null && item.etaSeq !== "") card.etaSeq = item.etaSeq;
+    if (item.departure) card.departure = item.departure;
+    if (item.journeySec != null) card.journeySec = item.journeySec;
+    if (item.serviceId) card.serviceId = item.serviceId;
+    return card;
+  }
+
+  function clashesWith(list, etaMs, matchMs) {
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i] || !list[i].eta) continue;
+      if (Math.abs(list[i].eta.getTime() - etaMs) <= matchMs) return true;
+    }
+    return false;
+  }
+
   function buildBoard(opts) {
-    var now = opts.now;
+    var nowMs = opts.now.getTime();
     var leaveAheadMin = opts.leaveAheadMin;
     var matchMs = opts.matchMs == null ? SCHEDULE_MATCH_MS : opts.matchMs;
     var limit = opts.catchableLimit == null ? CATCHABLE_LIMIT : opts.catchableLimit;
+    var departedLimit = opts.departedLimit == null ? DEPARTED_LIMIT : opts.departedLimit;
+    var grace = opts.pastGraceMs == null ? PAST_GRACE_MS : opts.pastGraceMs;
+    var rideSec = Number(opts.rideJourneySec);
+    var lookbackMs = Number.isFinite(rideSec) && rideSec > 0 ? Math.round(rideSec) * 1000 : grace;
+    if (lookbackMs < grace) lookbackMs = grace;
+    var windowStart = nowMs - lookbackMs;
+    var goneBefore = nowMs - grace;
     var live = Array.isArray(opts.live) ? opts.live.slice() : [];
     var scheduled = Array.isArray(opts.scheduled) ? opts.scheduled.slice() : [];
 
     live.sort(function (a, b) { return a.eta.getTime() - b.eta.getTime(); });
     scheduled.sort(function (a, b) { return a.eta.getTime() - b.eta.getTime(); });
 
-    var missed = null;
+    function kindOf(eta) {
+      var t = eta.getTime();
+      if (t < windowStart) return "drop";
+      if (t < goneBefore) return "departed";
+      if (leaveAt(eta, leaveAheadMin).getTime() <= nowMs) return "late";
+      return "catchable";
+    }
+
+    var knownLive = [];
+    var departed = [];
+    var late = [];
     var catchable = [];
+
     for (var i = 0; i < live.length; i++) {
       var item = live[i];
       if (!item || !item.eta) continue;
-      var late = leaveAt(item.eta, leaveAheadMin).getTime() <= now.getTime();
-      if (late) {
-        if (!missed) {
-          missed = {
-            dest: item.dest,
-            eta: item.eta,
-            etaSeq: item.etaSeq,
-            remark: item.remark || "",
-            source: "live",
-            late: true
-          };
-        }
-      } else if (catchable.length < limit) {
-        catchable.push({
-          dest: item.dest,
-          eta: item.eta,
-          etaSeq: item.etaSeq,
-          remark: item.remark || "",
-          source: "live",
-          late: false
-        });
-      }
+      var kind = kindOf(item.eta);
+      if (kind === "drop") continue;
+      knownLive.push(item);
+      if (kind === "departed") departed.push(copyTrip(item, { departed: true }));
+      else if (kind === "late") late.push(copyTrip(item, { late: true }));
+      else if (catchable.length < limit) catchable.push(copyTrip(item, {}));
     }
 
-    var lastLiveMs = live.length ? live[live.length - 1].eta.getTime() : now.getTime() - 1;
-    if (catchable.length < limit) {
-      for (var s = 0; s < scheduled.length; s++) {
-        if (catchable.length >= limit) break;
-        var cand = scheduled[s];
-        if (!cand || !cand.eta) continue;
-        var t = cand.eta.getTime();
-        if (t <= lastLiveMs) continue;
-        if (t < now.getTime() - PAST_GRACE_MS) continue;
-        var clashes = false;
-        for (var k = 0; k < live.length; k++) {
-          if (Math.abs(live[k].eta.getTime() - t) <= matchMs) {
-            clashes = true;
-            break;
-          }
-        }
-        if (clashes) continue;
-        if (leaveAt(cand.eta, leaveAheadMin).getTime() <= now.getTime()) continue;
-        catchable.push({
-          dest: cand.dest || "",
-          eta: cand.eta,
-          departure: cand.departure,
-          journeySec: cand.journeySec,
-          serviceId: cand.serviceId,
-          remark: "",
-          source: "schedule",
-          late: false
-        });
+    var lastLiveMs = knownLive.length ? knownLive[knownLive.length - 1].eta.getTime() : null;
+    for (var s = 0; s < scheduled.length; s++) {
+      var cand = scheduled[s];
+      if (!cand || !cand.eta) continue;
+      var t = cand.eta.getTime();
+      if (clashesWith(knownLive, t, matchMs)) continue;
+      var skind = kindOf(cand.eta);
+      if (skind === "drop") continue;
+      if (skind === "departed") {
+        departed.push(copyTrip(cand, { departed: true }));
+        continue;
       }
+      if (skind === "late") {
+        late.push(copyTrip(cand, { late: true }));
+        continue;
+      }
+      if (lastLiveMs != null && t <= lastLiveMs) continue;
+      if (catchable.length >= limit) continue;
+      catchable.push(copyTrip(cand, {}));
     }
 
-    var cards = [];
-    if (missed) cards.push(missed);
-    for (var c = 0; c < catchable.length; c++) cards.push(catchable[c]);
-    return cards;
+    departed.sort(function (a, b) { return a.eta.getTime() - b.eta.getTime(); });
+    if (departedLimit >= 0 && departed.length > departedLimit) {
+      departed = departed.slice(departed.length - departedLimit);
+    }
+    late.sort(function (a, b) { return a.eta.getTime() - b.eta.getTime(); });
+    catchable.sort(function (a, b) { return a.eta.getTime() - b.eta.getTime(); });
+    return departed.concat(late, catchable);
   }
 
   return {
     TZ: TZ,
     CATCHABLE_LIMIT: CATCHABLE_LIMIT,
+    DEPARTED_LIMIT: DEPARTED_LIMIT,
     SCHEDULE_MATCH_MS: SCHEDULE_MATCH_MS,
     PAST_GRACE_MS: PAST_GRACE_MS,
     SCHEDULE_HORIZON_MS: SCHEDULE_HORIZON_MS,
