@@ -42,6 +42,14 @@ function readForm() {
     drops: value("drops") === "yes",
     strip: value("strip"),
     face: value("face"),
+    station: value("station"),
+    edgeSupport: value("edgeSupport"),
+    columnShear: value("columnShear"),
+    columnMoment: value("columnMoment"),
+    perimeter: value("perimeter"),
+    perimeterSide: value("perimeterSide"),
+    columnEdge: value("columnEdge") === "yes",
+    equalSpans: value("equalSpans") === "yes",
     b: value("b"),
     ribSpacing: value("ribSpacing"),
     topping: value("topping"),
@@ -50,11 +58,15 @@ function readForm() {
 }
 
 function showFields() {
-  const kind = new FormData(form).get("kind");
+  const data = new FormData(form);
+  const kind = data.get("kind");
+  const flatPanel = data.get("flatPanel");
   for (const node of form.querySelectorAll("[data-show]")) {
     const tokens = node.dataset.show.split(/\s+/);
-    const visible = tokens.some((token) => (token === "two" ? kind.startsWith("two") : kind === token));
-    node.hidden = !visible;
+    const kindOk = tokens.some((token) => (token === "two" ? kind.startsWith("two") : kind === token));
+    const flatLimit = node.dataset.flat;
+    const flatOk = !flatLimit || (kind === "flat" && flatPanel === flatLimit);
+    node.hidden = !(kindOk && flatOk);
   }
 }
 
@@ -72,12 +84,14 @@ function render() {
     };
   }
   const result = designSlab(input);
-  const text = result.ok
-    ? "The slab meets the 1987 working-stress checks below."
-    : "One or more 1987 checks fail. Do not treat this result as an adequate design.";
+  const outcome = summarise(result);
+  const longNegative = (result.actions || []).find((action) => action.direction === "long" && action.sign === "negative" && !action.governing);
+  const extra = longNegative
+    ? card("Long-span negative", `${fmt(longNegative.area, 0)} mm²/m`, `${fmt(longNegative.moment, 2)} kNm/m`)
+    : "";
   summary.innerHTML = result.input?.error
     ? `<div class="alert">${esc(result.input.error)}</div>`
-    : `${verdict(result.ok, text)}<div class="bars">${card("Main steel", result.tension?.text || "—", result.flexure ? `${fmt(result.tension?.area, 0)} mm² provided` : "")}</div>`;
+    : `${verdict(outcome.tone, outcome.title, outcome.text)}<div class="bars">${card("Main steel", result.tension?.text || "—", result.flexure ? `${fmt(result.tension?.area, 0)} mm² provided` : "")}${extra}</div>`;
   detail.innerHTML = result.input?.error ? "" : `
     <section class="panel"><h2>Checks</h2><div class="checks">${(result.checks || []).map(renderCheck).join("")}</div></section>
     <section class="panel"><h2>Calculation</h2><div class="steps">${(result.steps || []).map(renderStep).join("")}</div></section>
@@ -98,14 +112,30 @@ function render() {
   providedReadout.textContent = result.tension.text || "";
 }
 
-function verdict(ok, text) {
-  return `<div class="verdict ${ok ? "pass" : "fail"}"><div class="copy"><strong>${ok ? "Pass" : "Fail"}</strong><p>${esc(text)}</p></div><div class="seal">${ok ? "Pass" : "Fail"}</div></div>`;
+function summarise(result) {
+  const checks = result.checks || [];
+  const failed = checks.some((check) => check.pass === false);
+  const unchecked = checks.some((check) => check.state === "unchecked");
+  if (result.ok && !failed && !unchecked) {
+    return { tone: "pass", title: "Pass", text: "The slab meets the 1987 working-stress checks below." };
+  }
+  if (!failed && unchecked) {
+    return { tone: "fail", title: "Incomplete", seal: "Open", text: "A required check has not been run. This is not a pass." };
+  }
+  return { tone: "fail", title: "Fail", seal: "Fail", text: "One or more 1987 checks fail. Do not treat this result as an adequate design." };
+}
+function verdict(tone, title, text) {
+  const seal = title === "Incomplete" ? "Open" : title;
+  return `<div class="verdict ${tone}"><div class="copy"><strong>${esc(title)}</strong><p>${esc(text)}</p></div><div class="seal">${esc(seal)}</div></div>`;
 }
 function card(role, title, meta) {
   return `<article class="bar-card"><div class="role">${esc(role)}</div><div><strong>${esc(title)}</strong><em>${esc(meta)}</em></div></article>`;
 }
 function renderCheck(check) {
-  const pass = check.pass !== false;
+  if (check.state === "unchecked") {
+    return `<article class="check"><div class="tag warn">Open</div><div><b><span class="clause">${esc(check.clause)}</span></b><p>${esc(check.detail)}</p></div></article>`;
+  }
+  const pass = check.pass === true;
   return `<article class="check"><div class="tag ${pass ? "pass" : "fail"}">${pass ? "Pass" : "Fail"}</div><div><b><span class="clause">${esc(check.clause)}</span></b><p>${esc(check.detail)}</p></div></article>`;
 }
 function renderStep(step) {

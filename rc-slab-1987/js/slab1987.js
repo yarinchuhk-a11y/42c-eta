@@ -100,10 +100,10 @@ export function flatSlabShear({ shear, moment, perimeter, effectiveDepth, side, 
   if (!(perimeter > 0) || !(effectiveDepth > 0) || !(shear > 0)) {
     return { v: 0, factor: edge ? 1.25 : 1.15 };
   }
-  const raw = edge
-    ? 1.25 + (1.5 * moment) / (shear * side)
-    : 1 + (1.5 * moment) / (shear * side);
+  const momentTerm = side > 0 ? (1.5 * moment) / (shear * side) : (moment > 0 ? Infinity : 0);
+  const raw = (edge ? 1.25 : 1) + (Number.isFinite(momentTerm) ? momentTerm : 0);
   let factor = edge ? Math.max(1.25, raw) : Math.max(1.15, raw);
+  if (!Number.isFinite(momentTerm)) factor = Infinity;
   if (edge && equalSpans) factor = 1.4;
   return { v: (shear / (perimeter * effectiveDepth)) * factor, factor };
 }
@@ -122,29 +122,44 @@ function designOneWay(input) {
   const bending = input.load > 0
     ? concentratedMoment(input, loads)
     : oneWayMoments({ dead: loads.dead, imposed: loads.imposed, spanMm: input.span, place: input.place });
-  const shear = oneWayShear(input, loads, bending);
+  const shear = oneWayShear(input, loads);
   const strip = input.load > 0 ? bending.width : 1000;
   const designed = designStrip({
     input,
     breadth: strip,
     moment: Math.abs(bending.moment),
-    shear,
+    shear: shear.force ?? 0,
     face: bending.face,
-    depthKey: input.place === "cantilever" || bending.face === "top" ? "slab-cantilever" : input.place === "simple" ? "slab-one-simple" : "slab-one-continuous",
+    depthKey: input.place === "cantilever" ? "slab-cantilever" : input.place === "simple" ? "slab-one-simple" : "slab-one-continuous",
   });
   designed.steps.unshift(
     { group: "Load", symbol: "w", clause: "2.2", value: loads.total, digits: 2, unit: "kN/m²", detail: "Self-weight from 2400 kg/m³ plus finishes and imposed load." },
     { group: "Moment", symbol: "M", clause: bending.clause, value: bending.moment, digits: 2, unit: "kNm", detail: bending.detail || "Working moment for a one-metre strip, unless a concentrated load sets the effective width." },
   );
-  if (input.place !== "simple" && input.place !== "cantilever" && !(input.load > 0)) {
-    designed.notes.push({ clause: "3.2.7", text: "Table 3.5 does not give shear. The shear used is the value entered, or half the total load on the span when that entry is left at the simply-supported value." });
+  if (shear.source === "required") {
+    designed.checks.push({
+      clause: "3.2.7",
+      state: "unchecked",
+      pass: null,
+      detail: "Not checked. Table 3.5 gives bending moments, not shear. Enter the design shear for this continuous span. Half the load on the span is the simply-supported reaction and is not used.",
+    });
+  } else if (shear.source === "simple") {
+    designed.notes.push({
+      clause: "3.2.7",
+      text: "No design shear was entered. The shear used is half the total load on the span, from equilibrium of a simply-supported span. It is not a Table 3.5 coefficient.",
+    });
+  } else if (shear.source === "cantilever") {
+    designed.notes.push({
+      clause: "3.2.7",
+      text: "No design shear was entered. The shear used is the full load on the span, from equilibrium of the cantilever.",
+    });
   }
   const distribution = slabDistributionRatio(input.deformed) * input.h * strip;
   designed.notes.push({
     clause: "3.2.1(3)",
     text: `Distribution steel at right angles to the main bars is at least ${Math.ceil(distribution)} mm² in this strip, at a pitch not exceeding 5 times the effective depth.`,
   });
-  designed.ok = designed.ok && designed.checks.every((check) => check.pass !== false);
+  designed.ok = allPassed(designed.checks) && designed.tension?.feasible !== false;
   return designed;
 }
 
@@ -154,36 +169,53 @@ function designTwoWay(input) {
   const coefficients = twoWayCoefficients(input.kind, input.panel, ratio);
   const w = loads.total;
   const lx = input.lx / 1000;
-  const moment = (coefficient) => (coefficient?.value > 0 ? coefficient.value * w * lx * lx : 0);
+  const momentOf = (coefficient) => (coefficient?.value > 0 && lx > 0 ? coefficient.value * w * lx * lx : 0);
   const actions = [
-    { direction: "short", sign: "positive", moment: moment(coefficients.positive.bx), face: "bottom" },
-    { direction: "long", sign: "positive", moment: moment(coefficients.positive.by), face: "bottom" },
-    { direction: "short", sign: "negative", moment: moment(coefficients.negative.bx), face: "top" },
-    { direction: "long", sign: "negative", moment: moment(coefficients.negative.by), face: "top" },
+    { direction: "short", sign: "positive", moment: momentOf(coefficients.positive.bx), face: "bottom" },
+    { direction: "long", sign: "positive", moment: momentOf(coefficients.positive.by), face: "bottom" },
+    { direction: "short", sign: "negative", moment: momentOf(coefficients.negative.bx), face: "top" },
+    { direction: "long", sign: "negative", moment: momentOf(coefficients.negative.by), face: "top" },
   ].filter((action) => action.moment > 0);
-  const positiveShort = moment(coefficients.positive.bx);
-  const positiveLong = moment(coefficients.positive.by);
-  const governing = [...actions].sort((a, b) => b.moment - a.moment)[0];
-  const stacked = governing?.direction === "long";
+  for (const action of actions) action.outer = layerIsOuter(action, actions);
+  const positiveShort = momentOf(coefficients.positive.bx);
+  const positiveLong = momentOf(coefficients.positive.by);
+  const governing = [...actions].sort((a, b) => b.moment - a.moment)[0] ?? null;
+  if (governing) governing.governing = true;
   const designed = designStrip({
     input,
     breadth: 1000,
     moment: governing?.moment ?? 0,
-    shear: input.shear > 0 ? input.shear : (w * (input.lx / 1000)) / 2,
+    shear: input.shear > 0 ? input.shear : (w * lx) / 2,
     face: governing?.face ?? "bottom",
-    outerBar: !stacked,
+    outerBar: governing ? governing.outer : true,
     depthKey: input.kind === "two-simple" ? "slab-two-simple" : "slab-two-continuous",
   });
-  const otherMoment = governing?.direction === "short" ? positiveLong : positiveShort;
-  const other = otherMoment > 0 ? requiredArea({ ...input, h: input.h, moment: otherMoment, breadth: 1000, outer: stacked }) : null;
-  designed.secondary = other;
-  if (other?.Ast > 0) {
-    designed.notes.push({
-      clause: coefficients.clause,
-      text: `Steel in the other direction is about ${Math.ceil(Math.max(other.Ast, slabMainRatio(input.deformed) * 1000 * input.h))} mm² per metre, including the clause 3.2.1(3) minimum.`,
-    });
+  for (const action of actions) {
+    if (action.governing) {
+      action.Ast = designed.flexure?.designAst ?? 0;
+      action.area = designed.flexure?.Ast ?? 0;
+      continue;
+    }
+    const sized = requiredArea({ ...input, moment: action.moment, breadth: 1000, outer: action.outer });
+    const minimum = slabMainRatio(input.deformed) * 1000 * input.h;
+    action.Ast = sized.Ast ?? 0;
+    action.area = Math.max(sized.Ast ?? 0, sized.ok === false ? 0 : minimum);
+    if (sized.ok === false) {
+      designed.checks.push({
+        clause: coefficients.clause,
+        detail: `${momentLabel(action)} cannot be resisted at the permissible stresses with this thickness.`,
+        pass: false,
+      });
+    }
   }
   designed.actions = actions;
+  const extras = actions.filter((action) => !action.governing);
+  if (extras.length) {
+    designed.notes.push({
+      clause: coefficients.clause,
+      text: `Reinforcement is required for every moment the table lists, not only the governing bars. ${extras.map((action) => `${momentLabel(action)} is ${action.moment.toFixed(2)} kNm per metre and needs about ${Math.ceil(action.area)} mm² per metre`).join(". ")}. The arrangement above is for the governing moment.`,
+    });
+  }
   if (input.monolithic && input.kind === "two-restrained") {
     const supportMoment = (2 / 3) * Math.max(positiveShort, positiveLong);
     designed.notes.push({
@@ -191,14 +223,16 @@ function designTwoWay(input) {
       text: `Where a discontinuous edge is monolithic with its support, provide for a negative moment of ${supportMoment.toFixed(2)} kNm per metre, two-thirds of the Table 3.7 mid-span moment.`,
     });
   }
-  const corner = cornerSteel(input, Math.max(positiveShort, positiveLong, other?.Ast ? governing.moment : 0), designed.tension);
+  const corner = cornerSteel(input, Math.max(positiveShort, positiveLong));
   if (corner) designed.notes.push(corner);
-  const shortBeam = w * (input.lx / 1000) ** 2 / 4;
-  const longBeam = (w * (input.lx / 1000) * (input.ly / 1000) - 2 * shortBeam) / 2;
+  const shortBeam = w * lx ** 2 / 4;
+  const longBeam = (w * lx * (input.ly / 1000) - 2 * shortBeam) / 2;
   designed.notes.push({
     clause: "Fig. 3.1",
     text: `On the 45-degree division, each shorter supporting beam carries about ${shortBeam.toFixed(2)} kN and each longer supporting beam about ${Math.max(0, longBeam).toFixed(2)} kN.`,
   });
+  const ratioText = Number.isFinite(ratio) ? ratio.toFixed(3) : "—";
+  const governingText = governing ? `${momentLabel(governing)} governs.` : "No Table 3.6 or Table 3.7 moment was calculated.";
   designed.steps.unshift({
     group: "Moment",
     symbol: "Mx",
@@ -206,9 +240,36 @@ function designTwoWay(input) {
     value: governing?.moment ?? 0,
     digits: 2,
     unit: "kNm/m",
-    detail: `${coefficients.label || "Simply supported slab"}. Ly/Lx = ${ratio.toFixed(3)}. Moments are coefficient × w × Lx².`,
+    detail: `${coefficients.label || "Simply supported slab"}. Ly/Lx = ${ratioText}. Moments are coefficient × w × Lx². ${governingText}`,
   });
-  designed.ok = designed.checks.every((check) => check.pass !== false) && designed.tension?.feasible !== false;
+  const longNegative = actions.find((action) => action.direction === "long" && action.sign === "negative");
+  if (longNegative && !longNegative.governing) {
+    designed.steps.splice(1, 0, {
+      group: "Moment",
+      symbol: "Myn",
+      clause: coefficients.clause,
+      value: longNegative.moment,
+      digits: 2,
+      unit: "kNm/m",
+      detail: `Long-span negative moment, coefficient × w × Lx². Provide about ${Math.ceil(longNegative.area)} mm² per metre in the long direction as well as the short-span bars.`,
+    });
+  }
+  if (!(input.ly >= input.lx - 1e-9)) {
+    designed.checks.push({
+      clause: "3.2.4",
+      detail: "Lx is the shorter span in Tables 3.6 and 3.7. Enter the shorter span as Lx and the longer span as Ly.",
+      pass: false,
+    });
+  }
+  const adjacent = [coefficients.positive?.bx, coefficients.positive?.by, coefficients.negative?.bx, coefficients.negative?.by]
+    .some((item) => item?.status === "adjacent-envelope");
+  if (adjacent) {
+    designed.notes.push({
+      clause: coefficients.clause,
+      text: "Ly/Lx falls between tabulated ratios. The Code does not authorise interpolation in this table, so each coefficient used is the larger of the two adjacent values.",
+    });
+  }
+  designed.ok = allPassed(designed.checks) && designed.tension?.feasible !== false;
   return designed;
 }
 
@@ -244,25 +305,36 @@ function designFlat(input) {
   });
   if (input.columnShear > 0 && input.perimeter > 0) {
     const d = designed.flexure?.d ?? (input.h - input.cover - 8);
+    const sideAssumed = !(input.perimeterSide > 0);
     const shear = flatSlabShear({
       shear: input.columnShear * 1e3,
       moment: Math.abs(input.columnMoment) * 1e6,
       perimeter: input.perimeter,
       effectiveDepth: d,
-      side: input.perimeterSide || input.perimeter / 4,
+      side: sideAssumed ? input.perimeter / 4 : input.perimeterSide,
       edge: input.columnEdge,
       equalSpans: input.equalSpans,
     });
     const concrete = concreteStresses(input.concreteGrade, { wind: input.wind, deformed: input.deformed });
     const limit = input.h < 250 || shear.v <= 0.8 * concrete.pv ? 0.8 * concrete.pv : 3.5 * concrete.pv;
+    const sideNote = sideAssumed && Math.abs(input.columnMoment) > 0
+      ? " The side parallel to the axis of bending was not entered, so c is taken as one quarter of the perimeter."
+      : "";
     designed.checks.push({
       clause: "3.7.6",
-      detail: `Nominal shear stress is ${shear.v.toFixed(3)} N/mm² with factor ${shear.factor.toFixed(2)}. The limit used from clause 3.7.6 is ${limit.toFixed(3)} N/mm².`,
-      pass: shear.v <= limit + 1e-6,
+      detail: `Nominal shear stress is ${shear.v.toFixed(3)} N/mm² with factor ${shear.factor.toFixed(2)}. The limit used from clause 3.7.6 is ${limit.toFixed(3)} N/mm².${sideNote}`,
+      pass: Number.isFinite(shear.v) && shear.v <= limit + 1e-6,
     });
     if (input.h < 250 && shear.v > 0.8 * concrete.pv) {
       designed.notes.push({ clause: "3.7.6", text: "For a slab thinner than 250 mm, shear reinforcement is assumed not to contribute." });
     }
+  } else {
+    designed.checks.push({
+      clause: "3.7.6",
+      state: "unchecked",
+      pass: null,
+      detail: "Not checked. Enter the column shear and the shear perimeter for clause 3.7.6. A flat slab is not given an overall pass while punching shear has not been checked.",
+    });
   }
   designed.steps.unshift({
     group: "Moment",
@@ -281,7 +353,7 @@ function designFlat(input) {
     clause: "3.7.10",
     text: "The continuous-frame method of clause 3.7.10 needs a frame analysis. This page uses the empirical moments in clause 3.7.13.",
   });
-  designed.ok = designed.checks.every((check) => check.pass !== false);
+  designed.ok = allPassed(designed.checks);
   return designed;
 }
 
@@ -312,6 +384,10 @@ function designRibbed(input) {
   designed.notes.push({
     clause: "3.2.10(8)",
     text: "At least half of the main tensile steel should reach the bearing. If the floor is treated as simply supported, steel over the support of at least a quarter of the mid-span area should extend 0.1 of the clear span into each bay.",
+  });
+  designed.notes.push({
+    clause: "3.2.10",
+    text: "Hollow-block permanent formwork is not counted for strength in this check unless a block wall is entered as contributing to the rib.",
   });
   designed.ok = designed.checks.every((check) => check.pass !== false);
   return designed;
@@ -500,11 +576,37 @@ function loadsOf(input, thickness = input.h) {
   return { self, dead, imposed: input.imposed, total: dead + input.imposed };
 }
 
-function oneWayShear(input, loads, bending) {
-  if (input.shear > 0) return input.shear;
+function oneWayShear(input, loads) {
+  if (input.shear > 0) return { force: input.shear, source: "entered" };
   const span = input.span / 1000;
-  if (input.place === "cantilever" || bending.face === "top" && input.place === "cantilever") return loads.total * span;
-  return (loads.total * span) / 2;
+  if (input.place === "cantilever") return { force: loads.total * span, source: "cantilever" };
+  if (input.place === "simple") return { force: (loads.total * span) / 2, source: "simple" };
+  return { force: null, source: "required" };
+}
+
+function allPassed(checks) {
+  return checks.every((check) => check.pass === true);
+}
+
+function layerIsOuter(action, actions) {
+  if (action.direction === "short") return true;
+  return !actions.some((other) => other.direction === "short" && other.face === action.face);
+}
+
+function momentLabel(action) {
+  const span = action.direction === "short" ? "Short-span" : "Long-span";
+  const sign = action.sign === "negative" ? "negative" : "positive";
+  return `${span} ${sign} reinforcement`;
+}
+
+function yesNo(value, fallback = false) {
+  if (value == null || value === "") return fallback;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  const text = String(value).trim().toLowerCase();
+  if (text === "yes" || text === "true") return true;
+  if (text === "no" || text === "false") return false;
+  return fallback;
 }
 
 function concentratedMoment(input, loads) {
@@ -571,13 +673,15 @@ function normaliseSlab(raw) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : NaN;
   };
+  const span = num(raw.span ?? raw.lx, 4500);
   const input = {
     kind: raw.kind || "one",
     h: num(raw.h, 150),
     cover: num(raw.cover, 15),
     bar: num(raw.bar, 12),
     hagg: num(raw.hagg, 20),
-    span: num(raw.span ?? raw.lx, 4500),
+    span,
+    lx: span,
     ly: num(raw.ly, 6000),
     place: raw.place || "simple",
     panel: raw.panel || "interior",
@@ -591,10 +695,10 @@ function normaliseSlab(raw) {
     method: raw.method === "load-factor" ? "load-factor" : "elastic",
     load: num(raw.load, 0),
     loadWidth: num(raw.loadWidth, 100),
-    position: num(raw.position, num(raw.span ?? raw.lx, 4500) / 2),
+    position: num(raw.position, span / 2),
     edgeDistance: num(raw.edgeDistance, 0),
-    monolithic: Boolean(raw.monolithic),
-    drops: Boolean(raw.drops),
+    monolithic: yesNo(raw.monolithic),
+    drops: yesNo(raw.drops),
     head: num(raw.head, 1000),
     strip: raw.strip || "column",
     face: raw.face || "top",
@@ -605,8 +709,8 @@ function normaliseSlab(raw) {
     columnMoment: num(raw.columnMoment, 0),
     perimeter: num(raw.perimeter, 0),
     perimeterSide: num(raw.perimeterSide, 0),
-    columnEdge: Boolean(raw.columnEdge),
-    equalSpans: Boolean(raw.equalSpans),
+    columnEdge: yesNo(raw.columnEdge),
+    equalSpans: yesNo(raw.equalSpans),
     b: num(raw.b, 125),
     ribSpacing: num(raw.ribSpacing, 600),
     topping: num(raw.topping, 50),
