@@ -261,3 +261,36 @@ test("Grade 500 is rejected because it is not in Table 3.2", () => {
   const result = designBeam({ b: 300, h: 600, cover: 25, concreteGrade: 30, steelGrade: 500, M: 10, V: 10 });
   assert.equal(result.ok, false);
 });
+
+test("a zero breadth or depth is not a section", () => {
+  const result = designBeam({ b: 0, h: 300, cover: 25, M: 40, V: 20 });
+  assert.equal(result.ok, false);
+  assert.match(result.input.error, /positive breadth and overall depth/);
+});
+
+test("a load-factor beam fails clause 3.1.9(1) when span/overall depth exceeds Table 3.3", () => {
+  const result = designBeam({
+    b: 300,
+    h: 300,
+    cover: 25,
+    linkDia: 10,
+    concreteGrade: 30,
+    steelGrade: 460,
+    shearGrade: 460,
+    M: 40,
+    V: 20,
+    span: 12000,
+    support: "continuous",
+    method: "load-factor",
+  });
+  const check = result.checks.find((item) => item.clause === "3.1.9(1)");
+  assert.equal(check.pass, false);
+  assert.equal(check.actual, 40);
+  assert.equal(check.basic, 25);
+  assert.equal(check.allowed, 21.25);
+  assert.match(check.detail, /fs 195\.9/);
+  assert.match(check.detail, /fc 10\.71/);
+  assert.match(check.detail, /3\.2\.6\(4\)/);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.checks.filter((item) => item.pass === false).map((item) => item.clause), ["3.1.9(1)"]);
+});

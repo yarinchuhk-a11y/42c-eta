@@ -167,6 +167,87 @@ test("clause 3.3.2(4) compares face steel with the required tension area", () =>
   assert.ok(face + 1 < 1171);
 });
 
+test("blank or zero column geometry is not replaced by a hidden default", () => {
+  const common = {
+    cover: 40,
+    linkDia: 8,
+    concreteGrade: 30,
+    steelGrade: 460,
+    linkGrade: 250,
+    N: 900,
+    Mx: 40,
+    storey: 3200,
+  };
+  const clearedBreadth = designColumn({ ...common, b: "", h: 400 });
+  const zeroDepth = designColumn({ ...common, b: 400, h: 0 });
+  const clearedStorey = designColumn({ ...common, b: 400, h: 400, storey: "" });
+  for (const result of [clearedBreadth, zeroDepth, clearedStorey]) {
+    assert.equal(result.ok, false);
+    assert.match(result.input.error, /Blank or zero geometry is not a section/);
+    assert.equal(result.arrangement, undefined);
+  }
+  assert.match(clearedBreadth.input.error, /breadth b/);
+  assert.notEqual(clearedBreadth.input.b, 400);
+  assert.match(zeroDepth.input.error, /depth h/);
+  assert.match(clearedStorey.input.error, /storey height/);
+  assert.notEqual(clearedStorey.input.storey, 3500);
+  const zeroAxial = designColumn({ ...common, b: 400, h: 400, N: 0, Mx: 0 });
+  assert.equal(zeroAxial.input.error, undefined);
+});
+
+test("clause 3.3.2(4) uses flexure when the axial load is zero", () => {
+  const result = designColumn({
+    b: 400,
+    h: 400,
+    cover: 40,
+    linkDia: 8,
+    concreteGrade: 30,
+    steelGrade: 460,
+    linkGrade: 250,
+    N: 0,
+    Mx: 200,
+    My: 0,
+    storey: 3200,
+    ends: "fixed-fixed",
+    factor: 0.75,
+    method: "load-factor",
+    provided: { diameter: 20, count: 8, linkDiameter: 8, linkSpacing: 200 },
+  });
+  const check = result.checks.find((item) => item.clause === "3.3.2(4)");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /flexure only/);
+  assert.match(check.detail, /942 mm² against 3008 mm² of tension steel/);
+  assert.doesNotMatch(check.detail, /171\.6 kN/);
+  assert.equal(result.input.error, undefined);
+});
+
+test("clause 3.3.2(4) divides a flexure-only moment by the Table 3.9 coefficient", () => {
+  const result = designColumn({
+    b: 400,
+    h: 400,
+    cover: 40,
+    linkDia: 8,
+    concreteGrade: 30,
+    steelGrade: 460,
+    linkGrade: 250,
+    N: 20,
+    Mx: 20,
+    My: 0,
+    storey: 24000,
+    ends: "fixed-fixed",
+    factor: 0.75,
+    method: "load-factor",
+    provided: { diameter: 25, count: 4, linkDiameter: 8, linkSpacing: 200 },
+  });
+  assert.equal(result.reduction.coefficient, 0.2);
+  const check = result.checks.find((item) => item.clause === "3.3.2(4)");
+  assert.equal(check.pass, false);
+  assert.match(check.detail, /flexure only/);
+  assert.match(check.detail, /982 mm² against 1492 mm² of tension steel/);
+  assert.match(check.detail, /coefficient 0\.200/);
+  assert.doesNotMatch(check.detail, /276 mm²/);
+});
+
 test("the cracked solver agrees with the uncracked stresses when the section is uncracked", () => {
   const bars = placeBars(4, 400, 400, 40, 8, 25);
   const direct = elasticColumnStresses({ breadth: 400, depth: 400, bars, axial: 800e3, momentX: 20e6, momentY: 10e6 });

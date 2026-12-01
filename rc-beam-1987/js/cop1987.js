@@ -286,6 +286,38 @@ export function allowableSpanDepth(memberKey, steelStress, concreteStress) {
 }
 
 /**
+ * Clause 3.1.9(1), including the check clause 3.2.6(4) requires of a load-factor member.
+ * Known working-load fs and fc bring in the 90% and 85% modifiers.
+ * Without those stresses the basic Table 3.3 value is the limit.
+ */
+export function spanDepthCheck({ memberKey, span, overallDepth, steelStress, concreteStress, loadFactor = false }) {
+  const basic = TABLE_3_3[memberKey];
+  if (basic == null || !(span > 0) || !(overallDepth > 0)) return null;
+  const actual = span / overallDepth;
+  const known = Number.isFinite(steelStress) && Number.isFinite(concreteStress);
+  const factor = known ? spanDepthFactor(steelStress, concreteStress) : 1;
+  const allowed = basic * factor;
+  const because = loadFactor ? "Clause 3.2.6(4) requires the stiffness check in clause 3.1.9(1). " : "";
+  const ratio = `Span/overall depth is ${actual.toFixed(2)}.`;
+  let limits;
+  if (!known) {
+    limits = `Table 3.3 allows ${basic.toFixed(2)}. Working-load stresses are not available, so the basic limit is used.`;
+  } else if (factor === 1) {
+    limits = `Table 3.3 allows ${allowed.toFixed(2)}.`;
+  } else {
+    limits = `Table 3.3 allows ${basic.toFixed(2)} before the stress modifier, and clause 3.1.9(1) allows ${allowed.toFixed(2)} for working-load stresses fs ${steelStress.toFixed(1)} N/mm² and fc ${concreteStress.toFixed(2)} N/mm².`;
+  }
+  return {
+    clause: "3.1.9(1)",
+    detail: `${because}${ratio} ${limits}`,
+    pass: actual <= allowed + 1e-6,
+    actual,
+    allowed,
+    basic,
+  };
+}
+
+/**
  * Clause 3.2.6 footnote. Mf is 0.25 when d1/ds is 2 or less, matching Table 3.8.
  * Mf = br/(4b) + (1/3)(1 − br/b)[2 ds/d1 − (ds/d1)²]
  */
@@ -1135,10 +1167,18 @@ export function designBeam(raw) {
       pass: actual <= allowed + 1e-6,
     });
   } else if (input.span > 0 && input.method === "load-factor") {
-    notes.push({
-      clause: "3.2.6(4)",
-      text: "The load-factor method can reduce the section. Table 3.3 still has to be met using the stresses at working load. Enter the elastic method to calculate those stresses.",
+    const key = input.support === "cantilever" ? "beam-cantilever" : input.support === "simple" ? "beam-simple" : "beam-continuous";
+    const worked = Ast > 0 && d > 0 && momentNmm > 0 ? elasticStresses(section, momentNmm) : null;
+    const known = worked && Number.isFinite(worked.fs) && Number.isFinite(worked.fc);
+    const stiffness = spanDepthCheck({
+      memberKey: key,
+      span: input.span,
+      overallDepth: input.h,
+      steelStress: known ? worked.fs : null,
+      concreteStress: known ? worked.fc : null,
+      loadFactor: true,
     });
+    if (stiffness) checks.push(stiffness);
   }
 
   if (tension?.feasible) {
@@ -1390,6 +1430,9 @@ function normaliseBeamInput(raw) {
   };
   if ([input.b, input.h, input.cover, input.M, input.V].some((value) => !Number.isFinite(value))) {
     return { error: "Enter the breadth, depth, cover, working moment and working shear as numbers." };
+  }
+  if (!(input.b > 0) || !(input.h > 0)) {
+    return { error: "Enter a positive breadth and overall depth. Blank or zero geometry is not a section." };
   }
   if (!TABLE_3_1[input.concreteGrade] || !TABLE_3_2[input.steelGrade] || !TABLE_3_2[input.shearGrade]) {
     return { error: "Concrete grade must be one of Table 3.1 and steel must be Grade 250 or Grade 460/425." };

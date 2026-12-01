@@ -438,31 +438,38 @@ function assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, mome
   const coverLine = input.cover + (input.provided?.linkDiameter || input.linkDia) + arrangement.diameter / 2;
   const d1 = input.h - coverLine;
   const d2 = coverLine;
+  const momentApplied = momentX > 0 || momentY > 0;
+  if (momentApplied && !(axial > 0)) {
+    return flexureOnlyLoadFactor({
+      input, arrangement, concrete, steel, momentX, momentY, coefficient, coverLine, d1, reason: "zero-axial",
+    });
+  }
+  const steelArea = arrangement.bars.reduce((sum, bar) => sum + bar.area, 0);
   const aboutX = loadFactorUniaxial({
     breadth: input.b,
     overall: input.h,
     d1,
     d2,
-    ascHalf: arrangement.bars.reduce((sum, bar) => sum + bar.area, 0) / 2,
-    steelArea: arrangement.bars.reduce((sum, bar) => sum + bar.area, 0),
+    ascHalf: steelArea / 2,
+    steelArea,
     pcc: concrete.pcc,
     psc: steel.psc,
     pst: steel.pst,
     axialCapacity: p0,
-    eccentricity: axial > 0 ? momentX / axial : input.h,
+    eccentricity: momentX > 0 ? momentX / axial : 0,
   });
   const aboutY = loadFactorUniaxial({
     breadth: input.h,
     overall: input.b,
     d1: input.b - coverLine,
     d2: coverLine,
-    ascHalf: arrangement.bars.reduce((sum, bar) => sum + bar.area, 0) / 2,
-    steelArea: arrangement.bars.reduce((sum, bar) => sum + bar.area, 0),
+    ascHalf: steelArea / 2,
+    steelArea,
     pcc: concrete.pcc,
     psc: steel.psc,
     pst: steel.pst,
     axialCapacity: p0,
-    eccentricity: axial > 0 ? momentY / axial : input.b,
+    eccentricity: momentY > 0 ? momentY / axial : 0,
   });
   const px = aboutX.enhanced == null ? aboutX.tension : aboutX.enhanced;
   const py = aboutY.enhanced == null ? aboutY.tension : aboutY.enhanced;
@@ -471,36 +478,8 @@ function assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, mome
   const tensionGoverned = aboutX.enhanced == null || aboutY.enhanced == null;
   let detail = `Load-factor permissible axial load for the two eccentricities is ${(combined / 1e3).toFixed(1)} kN after the slenderness coefficient. X is ${aboutX.x.toFixed(3)}.${tensionGoverned ? " An eccentricity beyond eb uses the tension-controlled expression." : ""}`;
   if (combined < 0.1 * p0 * coefficient) {
-    const flexureX = momentX > 0 ? designElasticFlexure({
-      b: input.b, d: d1, d2, moment: momentX, pcb: concrete.pcb, pst: steel.pst, psc: steel.psc, compressionCapArea: input.b * input.h,
-    }) : null;
-    const flexureY = momentY > 0 ? designElasticFlexure({
-      b: input.h, d: input.b - coverLine, d2: coverLine, moment: momentY, pcb: concrete.pcb, pst: steel.pst, psc: steel.psc, compressionCapArea: input.b * input.h,
-    }) : null;
-    const faceX = steelOnFace(arrangement.bars, "y");
-    const faceY = steelOnFace(arrangement.bars, "x");
-    const axisOk = (moment, flexure, face) => {
-      if (!(moment > 0)) return true;
-      if (!flexure?.ok || flexure.Ast == null) return false;
-      return face + 1 >= flexure.Ast && face + 1 >= (flexure.Asc || 0);
-    };
-    pass = axisOk(momentX, flexureX, faceX) && axisOk(momentY, flexureY, faceY);
-    const describe = (name, flexure, face) => {
-      const required = flexure?.Ast == null || flexure.ok === false
-        ? "more tension steel than this section can provide at the permissible stresses"
-        : `${Math.round(flexure.Ast)} mm² of tension steel`;
-      const compression = flexure?.Asc > 0 ? ` and ${Math.round(flexure.Asc)} mm² of compression steel in the opposite face` : "";
-      return `${name} the face has ${Math.round(face)} mm² against ${required}${compression}`;
-    };
-    const parts = [];
-    if (momentX > 0) parts.push(describe("for Mx", flexureX, faceX));
-    if (momentY > 0) parts.push(describe("for My", flexureY, faceY));
-    detail = `The biaxial permissible load is below 10% of P0, so the section is judged by flexure only. ${parts.join("; ")}.`;
-    notes.push({
-      clause: "3.3.2(4)",
-      text: momentX > 0 && momentY > 0
-        ? "The biaxial permissible load is below 10% of P0, so the member is designed for flexure only. The Code does not state how to combine the two flexure moments, so each axis is checked on its own."
-        : "The biaxial permissible load is below 10% of P0, so the member is designed for flexure only.",
+    return flexureOnlyLoadFactor({
+      input, arrangement, concrete, steel, momentX, momentY, coefficient, coverLine, d1, reason: "below-ten-percent",
     });
   }
   return {
@@ -513,16 +492,77 @@ function assessLoadFactor({ input, arrangement, concrete, steel, p0, axial, mome
   };
 }
 
+function flexureOnlyLoadFactor({ input, arrangement, concrete, steel, momentX, momentY, coefficient, coverLine, d1, reason }) {
+  const designMoment = (moment) => (moment > 0 ? moment / coefficient : 0);
+  const flexureX = momentX > 0 ? designElasticFlexure({
+    b: input.b, d: d1, d2: coverLine, moment: designMoment(momentX), pcb: concrete.pcb, pst: steel.pst, psc: steel.psc, compressionCapArea: input.b * input.h,
+  }) : null;
+  const flexureY = momentY > 0 ? designElasticFlexure({
+    b: input.h, d: input.b - coverLine, d2: coverLine, moment: designMoment(momentY), pcb: concrete.pcb, pst: steel.pst, psc: steel.psc, compressionCapArea: input.b * input.h,
+  }) : null;
+  const faceX = steelOnFace(arrangement.bars, "y");
+  const faceY = steelOnFace(arrangement.bars, "x");
+  const axisOk = (moment, flexure, face) => {
+    if (!(moment > 0)) return true;
+    if (!flexure?.ok || flexure.Ast == null) return false;
+    return face + 1 >= flexure.Ast && face + 1 >= (flexure.Asc || 0);
+  };
+  const describe = (name, flexure, face) => {
+    const required = flexure?.Ast == null || flexure.ok === false
+      ? "more tension steel than this section can provide at the permissible stresses"
+      : `${Math.round(flexure.Ast)} mm² of tension steel`;
+    const compression = flexure?.Asc > 0 ? ` and ${Math.round(flexure.Asc)} mm² of compression steel in the opposite face` : "";
+    return `${name} the face has ${Math.round(face)} mm² against ${required}${compression}`;
+  };
+  const parts = [];
+  if (momentX > 0) parts.push(describe("for Mx", flexureX, faceX));
+  if (momentY > 0) parts.push(describe("for My", flexureY, faceY));
+  const both = momentX > 0 && momentY > 0;
+  const opening = reason === "zero-axial"
+    ? (both
+      ? "No axial load is acting with the moments, so each axis is designed for flexure only."
+      : "No axial load is acting with the moment, so the member is designed for flexure only.")
+    : "The biaxial permissible load is below 10% of P0, so the section is judged by flexure only.";
+  const note = both
+    ? `${opening} The Code does not state how to combine the two flexure moments, so each axis is checked on its own.`
+    : opening;
+  return {
+    check: {
+      clause: "3.3.2(4)",
+      detail: `${opening} ${parts.join("; ")}. Clause 3.3.2(3) applies the Table 3.9 coefficient ${coefficient.toFixed(3)}, so each moment is divided by that coefficient.`,
+      pass: axisOk(momentX, flexureX, faceX) && axisOk(momentY, flexureY, faceY),
+    },
+    notes: [{ clause: "3.3.2(4)", text: note }],
+  };
+}
+
 function normaliseColumn(raw) {
   const num = (value, fallback) => {
     if (value == null || value === "") return fallback;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : NaN;
   };
+  const positive = (value) => {
+    if (value == null || value === "") return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  };
+  const b = positive(raw.b);
+  const h = positive(raw.h);
+  const storey = positive(raw.storey);
+  const cover = positive(raw.cover);
+  const missing = [];
+  if (b == null) missing.push("breadth b");
+  if (h == null) missing.push("depth h");
+  if (storey == null) missing.push("storey height");
+  if (cover == null) missing.push("cover");
+  if (missing.length) {
+    return { error: `Enter a positive ${missing.join(", ")}. Blank or zero geometry is not a section.` };
+  }
   const input = {
-    b: num(raw.b, 400),
-    h: num(raw.h, 400),
-    cover: num(raw.cover, 40),
+    b,
+    h,
+    cover,
     linkDia: num(raw.linkDia, 8),
     hagg: num(raw.hagg, 20),
     concreteGrade: num(raw.concreteGrade, 30),
@@ -531,7 +571,7 @@ function normaliseColumn(raw) {
     N: num(raw.N, 0),
     Mx: num(raw.Mx, 0),
     My: num(raw.My, 0),
-    storey: num(raw.storey, 3500),
+    storey,
     ends: raw.ends || "fixed-fixed",
     factor: num(raw.factor, null),
     wind: Boolean(raw.wind),
@@ -541,8 +581,8 @@ function normaliseColumn(raw) {
     method: raw.method === "load-factor" ? "load-factor" : "elastic",
     provided: raw.provided ?? null,
   };
-  if (!Number.isFinite(input.b) || !Number.isFinite(input.h) || !Number.isFinite(input.N)) {
-    return { error: "Enter both column sides and the working axial load as numbers." };
+  if (!Number.isFinite(input.N) || !Number.isFinite(input.Mx) || !Number.isFinite(input.My)) {
+    return { error: "Enter the working axial load and the moments as numbers. Zero is a valid load." };
   }
   if (input.provided) {
     input.provided = {
