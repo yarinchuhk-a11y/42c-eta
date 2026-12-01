@@ -338,3 +338,74 @@ test("each two-way bar set can be checked from its own size and spacing", () => 
   assert.equal(check.pass, false);
   assert.match(check.detail, /exceeds the maximum|less than the required/);
 });
+
+test("two-way shear uses each Table 6.7 edge and keeps the more adverse", () => {
+  // Square three-short: βvy = 0.45 at the continuous short edge, βvx = 0.29.
+  // The long-span support is checked with topLong and d of the inner layer.
+  const three = designSlab({
+    kind: "two-restrained", panel: "three-short", h: 200, cover: 25, lx: 5000, ly: 5000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, qk: 5, gkFinish: 2,
+    provided: { topLong: { diameter: 16, spacing: 150 } },
+  });
+  assert.equal(three.shear.direction, "long-span support");
+  assert.equal(three.shear.symbol, "βvy");
+  assert.equal(three.shear.beta, 0.45);
+  close(three.shear.d, three.topLong.d, 1e-6, "long-span d");
+  close(three.shear.As, three.topLong.bars.area, 1e-6, "topLong");
+  assert.ok(Math.abs(three.shear.d - three.bottom.d) > 1);
+  assert.ok(Math.abs(three.shear.As - three.bottom.bars.area) > 1);
+  close(three.shear.v, three.shear.V / three.shear.d, 1e-9, "v");
+  const threeShear = three.checks.find((item) => item.id === "shear");
+  assert.match(threeShear.detail, /Long-span support/);
+  assert.match(threeShear.detail, /βvy = 0\.450/);
+
+  const two = designSlab({
+    kind: "two-restrained", panel: "two-long", h: 200, cover: 25, lx: 5000, ly: 5000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, qk: 5, gkFinish: 2,
+  });
+  assert.equal(two.shear.direction, "long-span support");
+  assert.equal(two.shear.beta, 0.4);
+  close(two.shear.d, two.topLong.d, 1e-6, "two-long d");
+  close(two.shear.As, two.topLong.bars.area, 1e-6, "two-long As");
+  assert.equal(shearCoefficient("three-short", 1), 0.45);
+  assert.equal(shearCoefficient("two-long", 1), 0.4);
+
+  const punched = designSlab({
+    kind: "two-restrained", panel: "three-short", h: 200, cover: 25, lx: 5000, ly: 5000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, qk: 5, gkFinish: 2,
+    punchV: 100, punchA: 300, punchB: 300,
+  });
+  const punchD = 100e3 / (2 * (300 + 300) * punched.punching.face);
+  close(punchD, punched.bottom.d, 0.05, "punching keeps the present d");
+  assert.ok(Math.abs(punchD - punched.shear.d) > 1);
+});
+
+test("cantilever top steel is spaced at 150 mm and is at least 10 mm", () => {
+  const auto = designSlab({
+    kind: "one", place: "cantilever", h: 150, cover: 25, lx: 1000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, qk: 1.5, gkFinish: 1,
+  });
+  assert.ok(auto.top.bars.spacing <= 150);
+  assert.ok(auto.top.bars.diameter >= 10);
+  assert.equal(auto.top.bars.spacing, 150);
+  assert.equal(auto.checks.find((item) => item.id === "top-steel").pass, true);
+  assert.equal(auto.checks.find((item) => item.id === "cantilever-steel").pass, true);
+
+  const wide = designSlab({
+    kind: "one", place: "cantilever", h: 150, cover: 25, lx: 1000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, qk: 1.5, gkFinish: 1,
+    provided: { top: { diameter: 12, spacing: 200 } },
+  });
+  assert.equal(wide.checks.find((item) => item.id === "top-steel").pass, false);
+  assert.equal(wide.checks.find((item) => item.id === "cantilever-steel").pass, false);
+  assert.match(wide.checks.find((item) => item.id === "top-steel").detail, /200 mm/);
+  assert.match(wide.checks.find((item) => item.id === "cantilever-steel").detail, /200 mm/);
+
+  const small = designSlab({
+    kind: "one", place: "cantilever", h: 150, cover: 25, lx: 1000,
+    bar: 12, hagg: 20, fcu: 35, fy: 500, fyv: 500, qk: 1.5, gkFinish: 1,
+    provided: { top: { diameter: 8, spacing: 125 } },
+  });
+  assert.equal(small.checks.find((item) => item.id === "top-steel").pass, false);
+  assert.equal(small.checks.find((item) => item.id === "cantilever-steel").pass, false);
+});

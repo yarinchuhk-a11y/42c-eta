@@ -596,3 +596,117 @@ test("a provided arrangement round-trips a doubly reinforced section", () => {
   assert.equal(again.tension.countPerLayer, auto.tension.countPerLayer);
   assert.equal(again.ok, auto.ok, JSON.stringify(again.checks.filter((item) => !item.pass), null, 2));
 });
+
+test("entered bars are kept when the assumed T40 geometry has d′ beyond x", () => {
+  // h = 180, cover = 40, preferred T40 and T16 links. The first guess is
+  // d = 110 mm and d′ = 70 mm once the entered T10 links set φv, and that
+  // guess has d′ > x. The entered 2T16 and 2T12 give d = 122 mm and d′ = 56 mm,
+  // and equation 6.15 then applies.
+  const result = designBeam({
+    b: 300, h: 180, cover: 40, linkDia: 16, tensionBar: 40, compressionBar: 40,
+    hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 60, V: 10,
+    provided: {
+      tension: { diameter: 16, count: 2 },
+      compression: { diameter: 12, count: 2 },
+      links: { diameter: 10, spacing: 80, legs: 2 },
+    },
+  });
+  assert.equal(result.tension && result.tension.text, "2T16 (single layer)");
+  assert.equal(result.compression && result.compression.text, "2T12 (single layer)");
+  assert.equal(result.links && result.links.text, "2-leg T10 @ 80 mm");
+  assert.equal(result.tension.userSpecified, true);
+  assert.equal(result.compression.userSpecified, true);
+  close(result.geometry.d, 122, 0.1, "d from 2T16");
+  close(result.geometry.dPrime, 56, 0.1, "d′ from 2T12");
+  assert.ok(result.geometry.dPrime < result.flexure.x);
+  assert.equal(result.flexure.code, "double");
+  assert.ok(result.flexure.As > 0);
+  assert.equal(result.checks.some((item) => item.id === "d-prime"), false);
+});
+
+test("d′ still beyond x after the entered bars is a fail with those bars shown", () => {
+  const result = designBeam({
+    b: 300, h: 180, cover: 40, linkDia: 16, tensionBar: 40, compressionBar: 40,
+    hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 60, V: 10,
+    provided: {
+      tension: { diameter: 16, count: 2 },
+      compression: { diameter: 32, count: 2 },
+      links: { diameter: 10, spacing: 80, legs: 2 },
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.tension.text, "2T16 (single layer)");
+  assert.equal(result.compression.text, "2T32 (single layer)");
+  assert.equal(result.links.text, "2-leg T10 @ 80 mm");
+  close(result.geometry.d, 122, 0.1, "d");
+  close(result.geometry.dPrime, 66, 0.1, "d′");
+  assert.ok(result.geometry.dPrime > result.flexure.x);
+  const check = result.checks.find((item) => item.id === "d-prime");
+  assert.equal(check.pass, false);
+  assert.equal(check.clause, "6.1.2.4(c)");
+  const tension = result.checks.find((item) => item.id === "tension-fit");
+  assert.match(tension.detail, /Provided 402 mm²/);
+  assert.match(tension.detail, /maximum/);
+  const compression = result.checks.find((item) => item.id === "compression-fit");
+  assert.match(compression.detail, /1608/);
+});
+
+test("cover to a main bar uses the larger of the tension and compression diameters", () => {
+  // Clause 4.2.4.1(b): c + φv is compared with the bar diameter.
+  // c = 25 and φv = 10 give 35 mm. That is not less than a T32, so the
+  // check passes, and the detail has to name 32 mm rather than the T20.
+  const passes = designBeam({
+    b: 300, h: 600, cover: 25, linkDia: 10, tensionBar: 25, compressionBar: 20,
+    hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 650, V: 100,
+    provided: {
+      tension: { diameter: 20, count: 6 },
+      compression: { diameter: 32, count: 2 },
+      links: { diameter: 10, spacing: 150, legs: 2 },
+    },
+  });
+  assert.equal(passes.flexure.mode, "double");
+  const passCheck = passes.checks.find((item) => item.id === "cover-bar");
+  assert.equal(passCheck.pass, true);
+  assert.match(passCheck.detail, /larger main-bar diameter of 32 mm/);
+  assert.equal(passCheck.clause, "4.2.4.1(b)(c)");
+
+  const fails = designBeam({
+    b: 300, h: 600, cover: 25, linkDia: 10, tensionBar: 25, compressionBar: 20,
+    hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 700, V: 80,
+    provided: {
+      tension: { diameter: 20, count: 4 },
+      compression: { diameter: 40, count: 2 },
+      links: { diameter: 10, spacing: 150, legs: 2 },
+    },
+  });
+  const failCheck = fails.checks.find((item) => item.id === "cover-bar");
+  assert.equal(failCheck.pass, false);
+  assert.match(failCheck.detail, /larger main-bar diameter of 40 mm/);
+});
+
+test("a compression layer wider than 0.4b warns under 8.7.2 and 9.2.1.3", () => {
+  const result = designBeam({
+    b: 300, h: 600, cover: 40, linkDia: 10, tensionBar: 25, compressionBar: 20,
+    hagg: 20, fcu: 35, fy: 500, fyv: 500, M: 650, V: 100,
+    provided: {
+      tension: { diameter: 25, count: 5 },
+      compression: { diameter: 25, count: 5 },
+      links: { diameter: 10, spacing: 150, legs: 2 },
+    },
+  });
+  assert.equal(result.flexure.mode, "double");
+  assert.equal(result.compression.lapDiameterSum, 125);
+  const compression = result.notes.find((item) => item.id === "lap-compression");
+  assert.ok(compression);
+  assert.equal(compression.clause, "8.7.2 / 9.2.1.3");
+  assert.match(compression.text, /125 mm/);
+  assert.match(compression.text, /120 mm/);
+  const tension = result.notes.find((item) => item.id === "lap-tension");
+  assert.ok(tension);
+  assert.equal(tension.clause, "9.2.1.3");
+  assert.match(tension.text, /tension-bar/);
+  const cap = result.checks.find((item) => item.id === "as-prime-max");
+  assert.equal(cap.clause, "9.2.1.3");
+  assert.equal(cap.pass, true);
+  assert.match(cap.detail, /4%/);
+});

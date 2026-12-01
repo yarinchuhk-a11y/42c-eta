@@ -116,7 +116,7 @@ const TABLE_66 = {
   },
 };
 
-/** Table 6.7. The slab shear check uses the largest coefficient for the panel. */
+/** Table 6.7. Each coefficient is the shear on that edge; the check uses the more adverse. */
 const TABLE_67 = {
   interior: { vx: [0.33, 0.36, 0.39, 0.41, 0.43, 0.45, 0.48, 0.5], vy: 0.33 },
   "one-short": { vx: [0.36, 0.39, 0.42, 0.44, 0.45, 0.47, 0.5, 0.52], vy: [0.36, 0.24] },
@@ -173,6 +173,73 @@ export function shearCoefficient(panel, ratio) {
   return Math.max(...values);
 }
 
+/**
+ * One Table 6.7 shear for each edge that has a coefficient.
+ * vx is the short-span edge. Where the panel has a continuous long edge, that
+ * vx belongs to it; disc, when the table gives it, is the discontinuous long edge.
+ * vy is the long-span edge, and a second value is the discontinuous short edge.
+ */
+function shearEdges(panel, ratio) {
+  const row = TABLE_67[panel];
+  const moments = TABLE_66[panel];
+  if (!row || !moments) return [];
+  const shortHog = moments.shortNeg != null;
+  const longHog = moments.longNeg != null;
+  const edges = [{
+    beta: interpolate(row.vx, ratio),
+    span: "short",
+    hogging: shortHog,
+    continuous: shortHog,
+  }];
+  if (row.disc) {
+    edges.push({
+      beta: interpolate(row.disc, ratio),
+      span: "short",
+      hogging: false,
+      continuous: false,
+    });
+  }
+  const vy = Array.isArray(row.vy) ? row.vy : [row.vy];
+  edges.push({
+    beta: vy[0],
+    span: "long",
+    hogging: longHog,
+    continuous: longHog,
+  });
+  if (vy.length > 1) {
+    edges.push({
+      beta: vy[1],
+      span: "long",
+      hogging: false,
+      continuous: false,
+    });
+  }
+  return edges;
+}
+
+function shearEdgeLabel(edge) {
+  if (edge.span === "long") return edge.continuous ? "long-span support" : "long-span discontinuous edge";
+  return edge.continuous ? "short-span support" : "short-span discontinuous edge";
+}
+
+function shearScore(check) {
+  const overMax = check.v > check.vmax + 1e-9 ? 1 : 0;
+  const ratio = overMax
+    ? (check.vmax > 0 ? check.v / check.vmax : Infinity)
+    : (check.vc > 0 ? check.v / check.vc : Infinity);
+  return overMax * 1000 + ratio;
+}
+
+function reinforcementAtEdge(hogging, support, spanSection, fallbackD, minAs) {
+  if (hogging && support && support.bars && support.bars.feasible) {
+    return { As: support.bars.area, d: support.d > 0 ? support.d : fallbackD };
+  }
+  if (spanSection && spanSection.bars && spanSection.bars.feasible) {
+    return { As: spanSection.bars.area, d: spanSection.d > 0 ? spanSection.d : fallbackD };
+  }
+  return { As: minAs, d: fallbackD };
+}
+
 /** Table 6.4, plus the single-span and projecting-cantilever static cases. */
 export function oneWayActions(place, n, spanMetres) {
   const fl = n * spanMetres * spanMetres;
@@ -206,8 +273,8 @@ function minSteel(h, fcu, fy) {
   return { applicable: true, alpha, As: ratio * alpha * 1000 * h };
 }
 
-export function provideBars({ As, h, hagg, preferred, principal, minDia = 0 }) {
-  const sMax = principal ? Math.min(2 * h, 250) : Math.min(3 * h, 400);
+export function provideBars({ As, h, hagg, preferred, principal, minDia = 0, maxSpacing = Infinity }) {
+  const sMax = Math.min(principal ? Math.min(2 * h, 250) : Math.min(3 * h, 400), maxSpacing);
   const order = [];
   for (const dia of [preferred, ...BAR_DIAMETERS]) {
     if (dia + 1e-9 >= minDia && !order.includes(dia)) order.push(dia);
@@ -242,10 +309,10 @@ function slabProvided(input) {
   return any ? out : null;
 }
 
-function userSlabBars(spec, { h, hagg, principal, As }) {
+function userSlabBars(spec, { h, hagg, principal, As, minDia = 0, maxSpacing = Infinity }) {
   const diameter = Number(spec.diameter);
   const spacing = Number(spec.spacing);
-  const sMax = principal ? Math.min(2 * h, 250) : Math.min(3 * h, 400);
+  const sMax = Math.min(principal ? Math.min(2 * h, 250) : Math.min(3 * h, 400), maxSpacing);
   if (!(diameter > 0) || !(spacing > 0)) {
     return {
       feasible: false,
@@ -258,6 +325,9 @@ function userSlabBars(spec, { h, hagg, principal, As }) {
   const minSpacing = Math.max(diameter + clearMin, 50);
   const area = (1000 * barArea(diameter)) / spacing;
   const reasons = [];
+  if (minDia > 0 && diameter + 1e-9 < minDia) {
+    reasons.push(`Bar size ${fmt(diameter, 0)} mm is below ${fmt(minDia, 0)} mm.`);
+  }
   if (spacing + 1e-6 < minSpacing) {
     reasons.push(`Spacing ${fmt(spacing, 0)} mm is less than the minimum ${fmt(minSpacing, 0)} mm.`);
   }
@@ -274,13 +344,14 @@ function userSlabBars(spec, { h, hagg, principal, As }) {
     spacing,
     area,
     sMax,
+    diameterOk: !(minDia > 0) || diameter + 1e-9 >= minDia,
     spacingOk: spacing + 1e-6 >= minSpacing && spacing <= sMax + 1e-6,
     areaOk: As == null || area + 1e-6 >= As,
     failureDetail: reasons.join(" "),
   };
 }
 
-function applySlabProvided(section, spec, { h, cover, hagg, fcu, fy, principal, layersAbove = 0, diaAbove = 0 }) {
+function applySlabProvided(section, spec, { h, cover, hagg, fcu, fy, principal, layersAbove = 0, diaAbove = 0, minDia = 0, maxSpacing = Infinity }) {
   if (!section || !spec) return section;
   const diameter = Number(spec.diameter);
   const spacing = Number(spec.spacing);
@@ -316,7 +387,9 @@ function applySlabProvided(section, spec, { h, cover, hagg, fcu, fy, principal, 
       target = Math.max(flex.As || 0, section.minAs || 0);
     }
   }
-  const bars = userSlabBars(spec, { h, hagg, principal, As: target });
+  const bars = userSlabBars(spec, {
+    h, hagg, principal, As: target, minDia: minDia || 0, maxSpacing: maxSpacing || Infinity,
+  });
   let fs = null;
   let fsBasis = null;
   if (bars.feasible && flex && flex.As > 0 && bars.area > 0) {
@@ -460,7 +533,7 @@ function punching({ V, a, b, d, h, As, fcu, fyv }) {
   return { checked: true, face, v, vc: concrete.vc, vmax, u0, u, region, asv, pass };
 }
 
-function designSection(M, d, h, cover, data, principal, betaB, serviceMoment, minAs) {
+function designSection(M, d, h, cover, data, principal, betaB, serviceMoment, minAs, limits = {}) {
   if (!(M > 0)) return null;
   const flex = flexureSection({ b: 1000, d, M, fcu: data.fcu, fy: data.fy, betaB });
   if (!(flex.As > 0)) {
@@ -468,7 +541,13 @@ function designSection(M, d, h, cover, data, principal, betaB, serviceMoment, mi
   }
   const target = Math.max(flex.As, minAs);
   const bars = provideBars({
-    As: target, h, hagg: data.hagg, preferred: data.bar, principal, minDia: data.minDia || 0,
+    As: target,
+    h,
+    hagg: data.hagg,
+    preferred: data.bar,
+    principal,
+    minDia: Math.max(data.minDia || 0, limits.minDia || 0),
+    maxSpacing: limits.maxSpacing || Infinity,
   });
   let fs = null;
   let fsBasis = null;
@@ -544,14 +623,18 @@ function recordSteps(steps, ctx) {
     addStep(steps, "Actions", "αsy", action.coeff.long, 3, "", "Eq. 6.27", "(ly/lx)² / {8 [1 + (ly/lx)⁴]}");
     addStep(steps, "Actions", "msx", ctx.sag, 2, "kNm/m", "Eq. 6.24", `αsx × n × lx² = ${fmt(action.coeff.short, 3)} × ${fmt(data.n, 2)} × ${fmt(spanM, 3)}²`);
     addStep(steps, "Actions", "msy", ctx.sagLong, 2, "kNm/m", "Eq. 6.25", `αsy × n × lx² = ${fmt(action.coeff.long, 3)} × ${fmt(data.n, 2)} × ${fmt(spanM, 3)}²`);
-    addStep(steps, "Actions", "V", ctx.shearForce, 2, "kN/m", "Table 6.7", `β × n × lx, β = ${fmt(action.shearBeta, 3)}`);
+    addStep(steps, "Actions", "V", ctx.shearForce, 2, "kN/m", "Table 6.7", ctx.shear && ctx.shear.direction
+      ? `${ctx.shear.direction}, ${ctx.shear.symbol} = ${fmt(ctx.shear.beta, 3)}`
+      : `β × n × lx, β = ${fmt(action.shearBeta, 3)}`);
   } else if (action && action.kind === "two-restrained") {
     addStep(steps, "Actions", "ly/lx", ctx.ratio, 3, "", "Table 6.6", action.coeff.label);
     if (ctx.sag > 0) addStep(steps, "Actions", "msx+", ctx.sag, 2, "kNm/m", "Eq. 6.28", `βsx = ${fmt(action.coeff.shortPos, 3)} at mid-span`);
     if (ctx.hog > 0) addStep(steps, "Actions", "msx−", ctx.hog, 2, "kNm/m", "Eq. 6.28", `βsx = ${fmt(action.coeff.shortNeg, 3)} at the continuous edge`);
     if (ctx.sagLong > 0) addStep(steps, "Actions", "msy+", ctx.sagLong, 2, "kNm/m", "Eq. 6.29", `βsy = ${fmt(action.coeff.longPos, 3)} at mid-span`);
     if (ctx.hogLong > 0) addStep(steps, "Actions", "msy−", ctx.hogLong, 2, "kNm/m", "Eq. 6.29", `βsy = ${fmt(action.coeff.longNeg, 3)} at the continuous edge`);
-    addStep(steps, "Actions", "V", ctx.shearForce, 2, "kN/m", "Table 6.7", `largest β × n × lx, β = ${fmt(action.shearBeta, 3)}`);
+    addStep(steps, "Actions", "V", ctx.shearForce, 2, "kN/m", "Table 6.7", ctx.shear && ctx.shear.direction
+      ? `${ctx.shear.direction}, ${ctx.shear.symbol} = ${fmt(ctx.shear.beta, 3)}`
+      : `largest β × n × lx, β = ${fmt(action.shearBeta, 3)}`);
   }
 
   addStep(steps, "Geometry", "d", ctx.dOuter, 1, "mm", "6.1.3.4", `h − c − φ/2 = ${fmt(data.h, 0)} − ${fmt(data.cover, 0)} − ${fmt(data.bar, 0)}/2`);
@@ -575,7 +658,11 @@ function recordSteps(steps, ctx) {
   ];
   for (const [name, section] of provided) {
     if (!section || !section.bars || !section.bars.feasible) continue;
-    addStep(steps, "Reinforcement", name, section.bars.area, 0, "mm²/m", "9.3.1.1(b)", `T${section.bars.diameter} at ${section.bars.spacing} mm. Maximum spacing min(2h, 250) = ${fmt(section.bars.sMax, 0)} mm. Required ${fmt(section.target, 0)} mm²/m.`);
+    const generalCap = Math.min(2 * ctx.data.h, 250);
+    const spacingText = section.bars.sMax + 1e-6 < generalCap
+      ? `Maximum spacing ${fmt(section.bars.sMax, 0)} mm under clause 9.4.2, and not more than min(2h, 250) = ${fmt(generalCap, 0)} mm.`
+      : `Maximum spacing min(2h, 250) = ${fmt(section.bars.sMax, 0)} mm.`;
+    addStep(steps, "Reinforcement", name, section.bars.area, 0, "mm²/m", "9.3.1.1(b)", `T${section.bars.diameter} at ${section.bars.spacing} mm. ${spacingText} Required ${fmt(section.target, 0)} mm²/m.`);
   }
   if (ctx.distribution && ctx.distribution.feasible) {
     addStep(steps, "Reinforcement", "Secondary", ctx.distribution.area, 0, "mm²/m", "9.3.1.1(a)", `At least 20% of the principal steel and not less than As,min: ${fmt(ctx.distribution.required, 0)} mm²/m. T${ctx.distribution.diameter} at ${ctx.distribution.spacing} mm. Maximum spacing ${fmt(ctx.distribution.sMax, 0)} mm.`);
@@ -585,7 +672,8 @@ function recordSteps(steps, ctx) {
   }
 
   if (ctx.shear) {
-    addStep(steps, "Shear", "v", ctx.shear.v, 3, "N/mm²", "Eq. 6.35", `${fmt(ctx.shearForce, 2)} kN/m / ${fmt(ctx.shear.d, 1)} mm, on a 1 m strip`);
+    const shearWhere = ctx.shear.direction ? `${ctx.shear.direction}. ` : "";
+    addStep(steps, "Shear", "v", ctx.shear.v, 3, "N/mm²", "Eq. 6.35", `${shearWhere}${fmt(ctx.shear.V != null ? ctx.shear.V : ctx.shearForce, 2)} kN/m / ${fmt(ctx.shear.d, 1)} mm, on a 1 m strip`);
     if (ctx.shear.concrete) addStep(steps, "Shear", "vc", ctx.shear.vc, 3, "N/mm²", "Table 6.3", shearFactorText(ctx.shear.concrete));
     addStep(steps, "Shear", "vmax", ctx.shear.vmax, 3, "N/mm²", "6.1.3.5(a)", `min(0.8√fcu, 7) = min(${fmt(0.8 * Math.sqrt(data.fcu), 3)}, 7)`);
     const shearNote = ctx.shear.region === "none"
@@ -745,8 +833,9 @@ export function designSlab(input) {
   const betaSpan = data.betaB == null ? 1 : data.betaB;
   const betaSupport = data.betaB == null ? 0.85 : data.betaB;
   const minAs = steel.applicable ? steel.As : 0;
+  const cantileverTop = data.place === "cantilever" ? { minDia: 10, maxSpacing: 150 } : {};
   let bottom = designSection(sag, dOuter, data.h, data.cover, data, true, betaSpan, serviceScale == null ? null : sag * serviceScale, minAs);
-  let top = designSection(hog, dOuter, data.h, data.cover, data, true, betaSupport, serviceScale == null ? null : hog * serviceScale, data.place === "cantilever" ? Math.max(minAs, 0.0025 * 1000 * data.h) : minAs);
+  let top = designSection(hog, dOuter, data.h, data.cover, data, true, betaSupport, serviceScale == null ? null : hog * serviceScale, data.place === "cantilever" ? Math.max(minAs, 0.0025 * 1000 * data.h) : minAs, cantileverTop);
   const useInner = data.kind !== "one" && (sagLong > 0 || hogLong > 0);
   let bottomLong = designSection(sagLong, useInner ? dInner : dOuter, data.h, data.cover, data, true, betaSpan, serviceScale == null ? null : sagLong * serviceScale, minAs);
   let topLong = designSection(hogLong, useInner ? dInner : dOuter, data.h, data.cover, data, true, betaSupport, serviceScale == null ? null : hogLong * serviceScale, minAs);
@@ -757,7 +846,7 @@ export function designSlab(input) {
   };
   if (provided) {
     bottom = applySlabProvided(bottom, provided.bottom, sectionContext);
-    top = applySlabProvided(top, provided.top, sectionContext);
+    top = applySlabProvided(top, provided.top, { ...sectionContext, ...cantileverTop });
     const outerDia = (bottom && bottom.bars && bottom.bars.diameter)
       || (top && top.bars && top.bars.diameter)
       || data.bar;
@@ -784,9 +873,43 @@ export function designSlab(input) {
   const shearD = hog > sag
     ? (top && top.d > 0 ? top.d : dOuter)
     : (bottom && bottom.d > 0 ? bottom.d : dOuter);
-  const shear = shearCheck({
-    V: shearForce, d: shearD, h: data.h, As: shearAs, fcu: data.fcu, fyv: data.fyv,
-  });
+  let shear;
+  if (data.kind === "one") {
+    shear = shearCheck({
+      V: shearForce, d: shearD, h: data.h, As: shearAs, fcu: data.fcu, fyv: data.fyv,
+    });
+  } else {
+    const panel = data.kind === "two-simple" ? "four-discontinuous" : data.panel;
+    shear = null;
+    for (const edge of shearEdges(panel, ratio)) {
+      const long = edge.span === "long";
+      const steel = reinforcementAtEdge(
+        edge.hogging,
+        long ? topLong : top,
+        long ? bottomLong : bottom,
+        long && useInner ? dInner : dOuter,
+        minAs,
+      );
+      const checked = shearCheck({
+        V: edge.beta * data.n * (data.lx / 1000),
+        d: steel.d,
+        h: data.h,
+        As: steel.As,
+        fcu: data.fcu,
+        fyv: data.fyv,
+      });
+      const candidate = {
+        ...checked,
+        As: steel.As,
+        beta: edge.beta,
+        direction: shearEdgeLabel(edge),
+        span: edge.span,
+        symbol: long ? "βvy" : "βvx",
+      };
+      if (!shear || shearScore(candidate) > shearScore(shear) + 1e-12) shear = candidate;
+    }
+    shearForce = shear.V;
+  }
 
   const crackLimit = data.place === "cantilever" && data.exposed ? 0.1 : (data.crackCase === "water" ? 0.2 : 0.3);
   const crackSection = (bottom && bottom.fs != null) ? bottom : top;
@@ -845,7 +968,8 @@ export function designSlab(input) {
     const bars = section.bars;
     const steelOk = Boolean(bars && bars.feasible)
       && bars.area + 1e-6 >= section.target
-      && bars.spacingOk !== false;
+      && bars.spacingOk !== false
+      && bars.diameterOk !== false;
     const steelBase = bars && bars.feasible
       ? `${bars.diameter} mm at ${bars.spacing} mm, As = ${fmt(bars.area, 0)} mm²/m. Required ${fmt(section.target, 0)} mm²/m, of which flexure needs ${fmt(section.flex.As, 0)} mm²/m. d = ${fmt(section.d, 1)} mm.`
       : (bars && bars.failureDetail) || `Required ${fmt(section.target, 0)} mm²/m cannot be placed within the spacing limits of clause 9.3.1.1(b).`;
@@ -870,17 +994,20 @@ export function designSlab(input) {
       detail: distribution.feasible && distribution.failureDetail ? `${distributionBase} ${distribution.failureDetail}` : distributionBase,
     });
   }
+  const shearLead = shear.direction
+    ? `${shear.direction.charAt(0).toUpperCase()}${shear.direction.slice(1)} (${shear.symbol} = ${fmt(shear.beta, 3)}). `
+    : "";
   push({
     id: "shear",
     pass: shear.pass,
     clause: "6.35 / Table 6.8",
     detail: shear.region === "none"
-      ? `v = ${fmt(shear.v, 3)} N/mm², vc = ${fmt(shear.vc, 3)} N/mm². No shear reinforcement.`
+      ? `${shearLead}v = ${fmt(shear.v, 3)} N/mm², vc = ${fmt(shear.vc, 3)} N/mm². No shear reinforcement.`
       : shear.region === "too-thin"
-        ? `v = ${fmt(shear.v, 3)} N/mm² exceeds vc = ${fmt(shear.vc, 3)} N/mm². Clause 9.3.2 says shear reinforcement should not be used in a slab less than 200 mm thick.`
+        ? `${shearLead}v = ${fmt(shear.v, 3)} N/mm² exceeds vc = ${fmt(shear.vc, 3)} N/mm². Clause 9.3.2 says shear reinforcement should not be used in a slab less than 200 mm thick.`
         : shear.region === "v-max"
-          ? `v = ${fmt(shear.v, 3)} N/mm² exceeds 0.8√fcu = ${fmt(shear.vmax, 3)} N/mm².`
-          : `v = ${fmt(shear.v, 3)} N/mm², vc = ${fmt(shear.vc, 3)} N/mm². Provide Asv = ${fmt(shear.asv, 0)} mm² per metre at ${shear.spacing} mm centres.`,
+          ? `${shearLead}v = ${fmt(shear.v, 3)} N/mm² exceeds 0.8√fcu = ${fmt(shear.vmax, 3)} N/mm².`
+          : `${shearLead}v = ${fmt(shear.v, 3)} N/mm², vc = ${fmt(shear.vc, 3)} N/mm². Provide Asv = ${fmt(shear.asv, 0)} mm² per metre at ${shear.spacing} mm centres.`,
   });
   if (crack) {
     push({
