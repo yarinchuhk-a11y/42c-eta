@@ -610,6 +610,87 @@
       line-height: 1.55;
     }
     footer a { color: var(--muted); }
+
+    /* Phones and tablets in landscape use the width; very wide windows stay capped. */
+    @media (orientation: landscape) {
+      .wrap,
+      .detail-inner { max-width: 1200px; }
+      .modes {
+        max-width: 560px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+    }
+
+    @media (orientation: landscape) and (max-height: 520px) {
+      body {
+        padding-top: calc(10px + var(--safe-t));
+        padding-bottom: calc(12px + var(--safe-b));
+      }
+      .detail {
+        padding-top: calc(8px + var(--safe-t));
+        padding-bottom: calc(10px + var(--safe-b));
+      }
+      header { margin-bottom: 12px; }
+      .modes { margin-bottom: 10px; }
+      .detail-bar { margin-bottom: 2px; }
+      .detail .eta { font-size: 40px; margin: 0; }
+      .dest { margin-bottom: 8px; }
+      .verdict { margin-top: 8px; padding: 10px 12px 8px; }
+      .board { margin-top: 6px; height: 42px; }
+      .map-frame {
+        height: min(38vh, 220px);
+        min-height: 140px;
+      }
+    }
+
+    @media (orientation: landscape) and (min-width: 740px) {
+      .list {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+        align-items: stretch;
+      }
+      .detail.open {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .detail-inner {
+        flex: 1 1 auto;
+        width: 100%;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        column-gap: 16px;
+        align-items: stretch;
+      }
+      .detail-lead { grid-column: 1; grid-row: 1; min-width: 0; }
+      .detail-rest {
+        grid-column: 1;
+        grid-row: 2;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+      }
+      .map-col {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+      .map-col .map-frame {
+        flex: 1 1 auto;
+        height: auto;
+        min-height: 0;
+        max-height: none;
+      }
+      .map-col .map-caption { flex: 0 0 auto; }
+    }
   </style>
 </head>
 <body>
@@ -642,30 +723,35 @@
     </main>
 
     <footer id="footerNote">
-      實時到站來自九巴。離開時間過咗但未到上車站會標「趕唔切」。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 5。
+      實時到站來自九巴。離開時間過咗但未到上車站會標「趕唔切」。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 6。
     </footer>
   </div>
 
   <div id="detail" class="detail" role="dialog" aria-modal="true" aria-labelledby="detailLabel">
     <div class="detail-inner">
-      <div class="detail-bar">
-        <button type="button" class="back" id="detailBack">返回</button>
-        <div class="plate sm" aria-hidden="true">42C</div>
-      </div>
-      <div class="detail-head">
-        <div>
-          <div id="detailLabel" class="label">下一班</div>
-          <div id="detailClock" class="eta detail-clock">—</div>
+      <div class="detail-lead">
+        <div class="detail-bar">
+          <button type="button" class="back" id="detailBack">返回</button>
+          <div class="plate sm" aria-hidden="true">42C</div>
         </div>
-        <span id="detailBadge" class="badge live">實時</span>
+        <div class="detail-head">
+          <div>
+            <div id="detailLabel" class="label">下一班</div>
+            <div id="detailClock" class="eta detail-clock">—</div>
+          </div>
+          <span id="detailBadge" class="badge live">實時</span>
+        </div>
+        <p id="detailDest" class="dest"></p>
+        <p id="detailSched" class="sched-detail" hidden></p>
       </div>
-      <p id="detailDest" class="dest"></p>
-      <p id="detailSched" class="sched-detail" hidden></p>
-      <div class="map-frame">
-        <div id="map" aria-label="地圖：你嘅位置同埋車站"></div>
-        <button type="button" class="map-fit" id="mapFit">全程</button>
+      <div class="map-col">
+        <div class="map-frame">
+          <div id="map" aria-label="地圖：你嘅位置同埋車站"></div>
+          <button type="button" class="map-fit" id="mapFit">全程</button>
+        </div>
+        <p id="mapCaption" class="map-caption"></p>
       </div>
-      <p id="mapCaption" class="map-caption"></p>
+      <div class="detail-rest">
       <p id="boardHint" class="map-caption"></p>
       <button type="button" class="board" id="boardBtn" aria-pressed="false">已上車</button>
       <section id="alightPanel" class="verdict muted" hidden>
@@ -691,6 +777,7 @@
       <button type="button" class="retry" id="geoRetry" hidden>再試定位</button>
       <a id="appleMap" class="apple" href="https://maps.apple.com/" target="_blank" rel="noopener noreferrer">用 Apple 地圖睇車站</a>
       <p id="detailFoot" class="detail-foot"></p>
+      </div>
     </div>
   </div>
 
@@ -727,7 +814,7 @@
         journeyUrl: "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx?action=getjtbyfromtostop&route=42C&bound=2&serviceType=1&seq1=1&seq2=11",
         journeyFallbackSec: 948,
         emptyText: "呢個時間未有往青衣（長亨邨）嘅 42C 到站時間。可能已經過咗尾班，或者到站同時間表都未有。",
-        footer: "放工：鑽石山站（龍翔道）往青衣（長亨邨）。建議離開公司時間 = 到站減 13 分鐘（萬禧廣場 19 樓：升降機、步行及站頭預留）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間過咗但未到上車站嘅班次會標「趕唔切」，實時同時間表都留。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」，最多留最近三班，唔會計入趕得切嗰三班。之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 5。"
+        footer: "放工：鑽石山站（龍翔道）往青衣（長亨邨）。建議離開公司時間 = 到站減 13 分鐘（萬禧廣場 19 樓：升降機、步行及站頭預留）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間過咗但未到上車站嘅班次會標「趕唔切」，實時同時間表都留。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」，最多留最近三班，唔會計入趕得切嗰三班。之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 6。"
       },
       work: {
         id: "work",
@@ -746,7 +833,7 @@
         journeyUrl: "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx?action=getjtbyfromtostop&route=42C&bound=1&serviceType=1&seq1=1&seq2=9",
         journeyFallbackSec: 1071,
         emptyText: "呢個時間未有往藍田嘅 42C 到站時間。可能已經過咗尾班，或者到站同時間表都未有。",
-        footer: "返工：青衣轉車站（長安總站）往藍田站（經新蒲崗）。建議離開屋企時間 = 到站減 5 分鐘（青泰苑行去車站約 350 米，再加少少站頭時間）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間過咗但未到上車站嘅班次會標「趕唔切」，實時同時間表都留。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」，最多留最近三班，唔會計入趕得切嗰三班。之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 5。"
+        footer: "返工：青衣轉車站（長安總站）往藍田站（經新蒲崗）。建議離開屋企時間 = 到站減 5 分鐘（青泰苑行去車站約 350 米，再加少少站頭時間）。實時到站來自九巴（data.etabus.gov.hk），最多三班。離開時間過咗但未到上車站嘅班次會標「趕唔切」，實時同時間表都留。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」，最多留最近三班，唔會計入趕得切嗰三班。之後趕得切嘅「時間表」用運輸署班次資料嘅總站開出時間，加九巴公布嘅行車時間，唔會自己估鐘點。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 6。"
       }
     };
 
@@ -1375,7 +1462,42 @@
       paintDetail(now);
     }
 
+    let mapBoxObserver = null;
+    let mapSizeTimer = 0;
+
+    function refreshMapAfterResize() {
+      if (!mapState.map) return;
+      clearTimeout(mapSizeTimer);
+      mapSizeTimer = setTimeout(function () {
+        if (!mapState.map) return;
+        const el = mapState.map.getContainer();
+        if (!el || el.clientWidth < 20 || el.clientHeight < 20) return;
+        mapState.map.invalidateSize({ animate: false });
+        if (!mapState.userPanned) fitMap(false);
+      }, 80);
+    }
+
+    function watchMapBox() {
+      const el = document.getElementById("map");
+      if (!el) return;
+      if (window.ResizeObserver) {
+        if (!mapBoxObserver) {
+          mapBoxObserver = new ResizeObserver(function () {
+            refreshMapAfterResize();
+          });
+        }
+        mapBoxObserver.observe(el);
+      }
+      refreshMapAfterResize();
+    }
+
+    function unwatchMapBox() {
+      clearTimeout(mapSizeTimer);
+      if (mapBoxObserver) mapBoxObserver.disconnect();
+    }
+
     function destroyMap() {
+      unwatchMapBox();
       if (mapState.map) mapState.map.remove();
       mapState = freshMapState();
     }
@@ -1554,6 +1676,7 @@
       if (!detailOpen || !window.L) return;
       if (mapState.map) {
         mapState.map.invalidateSize();
+        watchMapBox();
         return;
       }
       const map = L.map("map", { zoomControl: true, attributionControl: true });
@@ -1569,6 +1692,7 @@
       drawRouteLine();
       fitMap(true);
       if (detail && detail.boarded) detail.didFitBus = true;
+      watchMapBox();
       setTimeout(function () {
         if (mapState.map) mapState.map.invalidateSize();
       }, 250);
@@ -1854,7 +1978,7 @@
 
       let foot = "預計落車時間只採用九巴落車站實時到站。未開出之前，如果未有實時到站，先用上車站時間加九巴公布行車時間。已經喺車上又未有實時到站，就唔會自己估一個鐘點。";
       if (userFix && userFix.accuracy != null) foot += "定位誤差約 " + Math.round(userFix.accuracy) + " 米。";
-      foot += "版 5。";
+      foot += "版 6。";
       setText("detailFoot", foot);
 
       drawStopMarker();
@@ -2010,7 +2134,7 @@
 
       let foot = "呢頁用你而家嘅定位計行去車站，同張卡「到站減 " + currentMode().leaveAheadMin + " 分鐘」係兩件事。";
       if (userFix && userFix.accuracy != null) foot += "定位誤差約 " + Math.round(userFix.accuracy) + " 米。";
-      foot += "計行路時會將你嘅位置同車站交俾公開步行路線服務，呢頁唔會儲存。版 5。";
+      foot += "計行路時會將你嘅位置同車站交俾公開步行路線服務，呢頁唔會儲存。版 6。";
       setText("detailFoot", foot);
     }
 
@@ -2129,6 +2253,8 @@
       loadAlightEta();
       paintDetail(new Date());
     });
+    window.addEventListener("resize", refreshMapAfterResize);
+    window.addEventListener("orientationchange", refreshMapAfterResize);
     window.addEventListener("popstate", function () {
       if (detailOpen) teardownDetail();
     });

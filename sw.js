@@ -2,7 +2,7 @@
    replaces the home-screen copy after the new page has loaded once.
    Cross-origin ETA, timetable, map-tile and walking-route requests
    are left to the page. */
-const CACHE = "eta42c-v5";
+const CACHE = "eta42c-v6";
 
 self.addEventListener("install", function (event) {
   self.skipWaiting();

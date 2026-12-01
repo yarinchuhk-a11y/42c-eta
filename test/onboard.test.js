@@ -282,14 +282,14 @@ test("an in-progress trip without a live ETA does not grow a clock time", functi
   assert.equal(live.badge, "實時");
 });
 
-test("the page keeps the leave rules, asks for the bus button without a new location prompt, and is 版 5", function () {
+test("the page keeps the leave rules, asks for the bus button without a new location prompt, and is 版 6", function () {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const walk = fs.readFileSync(path.join(__dirname, "..", "walk.js"), "utf8");
   const onboard = fs.readFileSync(path.join(__dirname, "..", "onboard.js"), "utf8");
   assert.match(html, /leaveAheadMin:\s*13/);
   assert.match(html, /leaveAheadMin:\s*5/);
-  assert.match(html, /版 5/);
-  assert.doesNotMatch(html, /版 4/);
+  assert.match(html, /版 6/);
+  assert.doesNotMatch(html, /版 5/);
   assert.doesNotMatch(html, /版 3/);
   assert.match(html, /src="onboard\.js"/);
   assert.match(html, /id="boardBtn"/);
