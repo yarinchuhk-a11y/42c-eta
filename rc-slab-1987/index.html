@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1915">
+  <meta name="description" content="Reinforced concrete slab design to the Hong Kong Code of Practice for the Structural Use of Concrete 1987 (Reprinted 1992), working-stress method.">
+  <title>RC Slab Design · CoP 1987</title>
+  <link rel="icon" href="../rc-beam/icon-192.png" sizes="192x192">
+  <link rel="stylesheet" href="../rc-beam/css/app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Hong Kong CoP 1987</p>
+        <h1>RC Slab Design</h1>
+        <p class="edition">Reprinted 1992 · working-stress method</p>
+      </div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36">
+          <rect x="4" y="8" width="28" height="20" fill="none" stroke="#1c1915" stroke-width="1.4"/>
+          <circle cx="12" cy="22" r="1.6" fill="#8f2d2d"/>
+          <circle cx="18" cy="22" r="1.6" fill="#8f2d2d"/>
+          <circle cx="24" cy="22" r="1.6" fill="#8f2d2d"/>
+        </svg>
+      </div>
+    </header>
+    <nav class="app-nav" aria-label="1987 calculators">
+      <a href="./" aria-current="page">Slab</a>
+      <a href="../rc-beam-1987/">Beam</a>
+      <a href="../rc-column-1987/">Column</a>
+    </nav>
+    <form id="slab-form" autocomplete="off">
+      <section class="panel">
+        <h2>Slab</h2>
+        <div class="grid">
+          <label class="field wide"><span>Type</span><select name="kind">
+            <option value="one" selected>One-way solid</option>
+            <option value="two-simple">Two-way, simply supported</option>
+            <option value="two-restrained">Two-way, corners restrained</option>
+            <option value="ribbed">Ribbed or hollow block</option>
+            <option value="flat">Flat slab, empirical</option>
+          </select></label>
+          <label class="field"><span>Thickness <i class="sym">h</i></span><span class="control"><input name="h" inputmode="decimal" value="150"><small>mm</small></span></label>
+          <label class="field"><span>Cover <i class="sym">c</i></span><span class="control"><input name="cover" inputmode="decimal" value="20"><small>mm</small></span></label>
+          <label class="field"><span>Span <i class="sym">Lx</i></span><span class="control"><input name="span" inputmode="decimal" value="4000"><small>mm</small></span></label>
+          <label class="field" data-show="two flat"><span>Other span <i class="sym">Ly</i></span><span class="control"><input name="ly" inputmode="decimal" value="6000"><small>mm</small></span></label>
+          <label class="field"><span>Bar diameter</span><span class="control"><input name="bar" inputmode="decimal" value="12"><small>mm</small></span></label>
+          <label class="field"><span>Aggregate</span><span class="control"><input name="hagg" inputmode="decimal" value="20"><small>mm</small></span></label>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Materials and working loads</h2>
+        <div class="grid">
+          <label class="field"><span>Concrete grade</span><select name="concreteGrade">
+            <option>20</option><option>25</option><option selected>30</option><option>35</option><option>40</option><option>45</option>
+          </select></label>
+          <label class="field"><span>Steel</span><select name="steelGrade">
+            <option value="250">Grade 250</option>
+            <option value="460" selected>Grade 460/425</option>
+          </select></label>
+          <label class="field"><span>Bars</span><select name="deformed">
+            <option value="deformed" selected>Deformed</option>
+            <option value="plain">Plain</option>
+          </select></label>
+          <label class="field"><span>Method</span><select name="method">
+            <option value="elastic" selected>Elastic, m = 15</option>
+            <option value="load-factor">Load-factor, cl. 3.2.6</option>
+          </select></label>
+          <label class="field"><span>Finishes</span><span class="control"><input name="finish" inputmode="decimal" value="1"><small>kN/m²</small></span></label>
+          <label class="field"><span>Imposed load</span><span class="control"><input name="imposed" inputmode="decimal" value="2.5"><small>kN/m²</small></span></label>
+          <label class="field" data-show="one ribbed"><span>One-way position</span><select name="place">
+            <option value="simple" selected>Simply supported</option>
+            <option value="cantilever">Cantilever</option>
+            <option value="end-middle">End span, near middle</option>
+            <option value="end-support">Support next to end</option>
+            <option value="interior-middle">Interior span, middle</option>
+            <option value="interior-support">Other interior support</option>
+          </select></label>
+          <label class="field" data-show="two"><span>Panel</span><select name="panel">
+            <option value="interior" selected>Interior</option>
+            <option value="one-edge">One edge discontinuous</option>
+            <option value="adjacent">Two adjacent edges discontinuous</option>
+            <option value="two-short">Two short edges discontinuous</option>
+            <option value="two-long">Two long edges discontinuous</option>
+            <option value="three-edges">Three edges discontinuous</option>
+            <option value="four-edges">Four edges discontinuous</option>
+          </select></label>
+          <label class="field wide"><span>Working shear</span><span class="control"><input name="shear" inputmode="decimal" value="0" placeholder="Blank uses wL/2 per metre"><small>kN/m</small></span></label>
+        </div>
+        <details class="details">
+          <summary>Concentrated load, flat slab and ribs</summary>
+          <div class="grid">
+            <label class="field" data-show="one"><span>Concentrated load</span><span class="control"><input name="load" inputmode="decimal" value="0"><small>kN</small></span></label>
+            <label class="field" data-show="one"><span>Load width</span><span class="control"><input name="loadWidth" inputmode="decimal" value="300"><small>mm</small></span></label>
+            <label class="field" data-show="one"><span>Distance from support</span><span class="control"><input name="position" inputmode="decimal" value="2000"><small>mm</small></span></label>
+            <label class="field" data-show="two"><span>Monolithic discontinuous edge</span><select name="monolithic">
+              <option value="no" selected>No</option>
+              <option value="yes">Yes, cl. 3.2.4(2)(b)(vi)</option>
+            </select></label>
+            <label class="field" data-show="flat"><span>Column head <i class="sym">D</i></span><span class="control"><input name="head" inputmode="decimal" value="1200"><small>mm</small></span></label>
+            <label class="field" data-show="flat"><span>Flat panel</span><select name="flatPanel">
+              <option value="interior" selected>Interior</option>
+              <option value="exterior">Exterior</option>
+            </select></label>
+            <label class="field" data-show="flat"><span>Drops</span><select name="drops"><option value="no" selected>No</option><option value="yes">Yes</option></select></label>
+            <label class="field" data-show="flat"><span>Strip</span><select name="strip"><option value="column" selected>Column strip</option><option value="middle">Middle strip</option></select></label>
+            <label class="field" data-show="flat"><span>Moment</span><select name="face"><option value="top" selected>Negative</option><option value="bottom">Positive</option></select></label>
+            <label class="field" data-show="ribbed"><span>Rib breadth</span><span class="control"><input name="b" inputmode="decimal" value="125"><small>mm</small></span></label>
+            <label class="field" data-show="ribbed"><span>Rib spacing</span><span class="control"><input name="ribSpacing" inputmode="decimal" value="600"><small>mm</small></span></label>
+            <label class="field" data-show="ribbed"><span>Topping</span><span class="control"><input name="topping" inputmode="decimal" value="50"><small>mm</small></span></label>
+          </div>
+        </details>
+      </section>
+    </form>
+    <div id="output-summary" aria-live="polite"></div>
+    <section class="panel provided-panel" id="provided-panel" hidden>
+      <div class="provided-head">
+        <h2>Provided reinforcement</h2>
+        <div class="tag" id="provided-tag" hidden>Pass</div>
+        <button type="button" class="provided-reset" id="provided-reset">Reset to automatic</button>
+      </div>
+      <p class="lede" id="provided-note">Automatic arrangement. Edit the bar size or spacing to re-check it.</p>
+      <div class="grid">
+        <label class="field"><span>Bar size</span><span class="control"><input id="prov-size" inputmode="decimal" autocomplete="off" aria-label="Bar size"><small>mm</small></span></label>
+        <label class="field"><span>Spacing</span><span class="control"><input id="prov-spacing" inputmode="decimal" autocomplete="off" aria-label="Bar spacing"><small>mm</small></span></label>
+      </div>
+      <p class="lede" id="provided-readout"></p>
+    </section>
+    <div id="output-detail"></div>
+    <footer class="foot">
+      <p>Code of Practice for the Structural Use of Concrete 1987 (Reprinted 1992), working-stress method. Clause 7 is not used.</p>
+      <p><a href="../rc-slab/">2013 slab calculator</a></p>
+      <p>This is a calculation aid. It does not replace design review by a qualified engineer.</p>
+    </footer>
+  </main>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

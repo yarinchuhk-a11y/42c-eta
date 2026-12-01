@@ -1,0 +1,6 @@
+{
+  "name": "cop1987-slab",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}

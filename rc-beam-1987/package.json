@@ -1,0 +1,9 @@
+{
+  "name": "cop1987-beam",
+  "private": true,
+  "type": "module",
+  "description": "Rectangular, T and L beam reinforcement to the Hong Kong Code of Practice for the Structural Use of Concrete 1987 (Reprinted 1992), working-stress method.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

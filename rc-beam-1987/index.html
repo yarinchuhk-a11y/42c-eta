@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1915">
+  <meta name="description" content="Reinforced concrete beam design to the Hong Kong Code of Practice for the Structural Use of Concrete 1987 (Reprinted 1992), working-stress method.">
+  <title>RC Beam Design · CoP 1987</title>
+  <link rel="icon" href="../rc-beam/icon-192.png" sizes="192x192">
+  <link rel="stylesheet" href="../rc-beam/css/app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Hong Kong CoP 1987</p>
+        <h1>Rectangular RC Beam Design</h1>
+        <p class="edition">Reprinted 1992 · working-stress method</p>
+      </div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36">
+          <rect x="4" y="6" width="28" height="24" fill="none" stroke="#1c1915" stroke-width="1.4"/>
+          <rect x="8" y="10" width="20" height="16" fill="none" stroke="#3d4c57" stroke-width="1"/>
+          <circle cx="12" cy="22" r="1.7" fill="#8f2d2d"/>
+          <circle cx="18" cy="22" r="1.7" fill="#8f2d2d"/>
+          <circle cx="24" cy="22" r="1.7" fill="#8f2d2d"/>
+          <circle cx="12" cy="13" r="1.4" fill="#1c1915"/>
+          <circle cx="24" cy="13" r="1.4" fill="#1c1915"/>
+        </svg>
+      </div>
+    </header>
+
+    <nav class="app-nav" aria-label="1987 calculators">
+      <a href="../rc-slab-1987/">Slab</a>
+      <a href="./" aria-current="page">Beam</a>
+      <a href="../rc-column-1987/">Column</a>
+    </nav>
+
+    <form id="beam-form" autocomplete="off">
+      <section class="panel">
+        <h2>Section</h2>
+        <div class="grid">
+          <label class="field"><span>Breadth <i class="sym">b</i></span><span class="control"><input name="b" inputmode="decimal" value="300" required><small>mm</small></span></label>
+          <label class="field"><span>Overall depth <i class="sym">h</i></span><span class="control"><input name="h" inputmode="decimal" value="600"><small>mm</small></span></label>
+          <label class="field"><span>Cover to links <i class="sym">c</i></span><span class="control"><input name="cover" inputmode="decimal" value="25"><small>mm</small></span></label>
+          <label class="field"><span>Link diameter <i class="sym">φv</i></span><span class="control"><input name="linkDia" inputmode="decimal" value="10"><small>mm</small></span></label>
+          <label class="field wide"><span>Nominal maximum aggregate size</span><span class="control"><input name="hagg" inputmode="decimal" value="20"><small>mm</small></span></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Materials and working loads</h2>
+        <div class="grid">
+          <label class="field"><span>Concrete grade</span><select name="concreteGrade">
+            <option>20</option><option>25</option><option selected>30</option><option>35</option><option>40</option><option>45</option>
+          </select></label>
+          <label class="field"><span>Main steel</span><select name="steelGrade">
+            <option value="250">Grade 250</option>
+            <option value="460" selected>Grade 460/425</option>
+          </select></label>
+          <label class="field"><span>Shear steel</span><select name="shearGrade">
+            <option value="250">Grade 250</option>
+            <option value="460" selected>Grade 460/425</option>
+          </select></label>
+          <label class="field"><span>Bars</span><select name="deformed">
+            <option value="deformed" selected>Deformed</option>
+            <option value="plain">Plain</option>
+          </select></label>
+          <label class="field"><span>Working moment <i class="sym">M</i></span><span class="control"><input name="M" inputmode="decimal" value="120"><small>kNm</small></span></label>
+          <label class="field"><span>Working shear <i class="sym">V</i></span><span class="control"><input name="V" inputmode="decimal" value="80"><small>kN</small></span></label>
+          <label class="field"><span>Working torsion <i class="sym">T</i></span><span class="control"><input name="T" inputmode="decimal" value="0"><small>kNm</small></span></label>
+          <label class="field"><span>Method</span><select name="method">
+            <option value="elastic" selected>Elastic, m = 15</option>
+            <option value="load-factor">Load-factor, cl. 3.2.6</option>
+          </select></label>
+          <label class="field"><span>Span <i class="sym">L</i></span><span class="control"><input name="span" inputmode="decimal" value="6000"><small>mm</small></span></label>
+          <label class="field"><span>Support</span><select name="support">
+            <option value="simple">Simply supported</option>
+            <option value="continuous" selected>Continuous</option>
+            <option value="cantilever">Cantilever</option>
+          </select></label>
+        </div>
+        <details class="details">
+          <summary>Flange, wind and lateral restraint</summary>
+          <div class="grid">
+            <label class="field"><span>Section</span><select name="shape">
+              <option value="rectangular" selected>Rectangular</option>
+              <option value="T">T-beam</option>
+              <option value="L">L-beam</option>
+            </select></label>
+            <label class="field"><span>Slab thickness <i class="sym">ds</i></span><span class="control"><input name="slabDepth" inputmode="decimal" value="150"><small>mm</small></span></label>
+            <label class="field"><span>Rib centres</span><span class="control"><input name="ribCentres" inputmode="decimal" value="1200"><small>mm</small></span></label>
+            <label class="field"><span>Clear gap between ribs</span><span class="control"><input name="clearBetweenRibs" inputmode="decimal" value="900"><small>mm</small></span></label>
+            <label class="field"><span>Longitudinal load <i class="sym">N</i></span><span class="control"><input name="N" inputmode="decimal" value="0"><small>kN</small></span></label>
+            <label class="field"><span>Distance between restraints</span><span class="control"><input name="restraint" inputmode="decimal" placeholder="Blank skips 3.2.1(2)"><small>mm</small></span></label>
+            <label class="field"><span>Wind-only increase</span><select name="wind">
+              <option value="no" selected>No</option>
+              <option value="yes">Yes, clause 3.1.6</option>
+            </select></label>
+            <label class="field"><span>Immersion vibrator</span><select name="vibrator">
+              <option value="no" selected>No</option>
+              <option value="yes">Yes, clause 3.1.8</option>
+            </select></label>
+          </div>
+        </details>
+      </section>
+    </form>
+
+    <div id="output-summary" aria-live="polite"></div>
+
+    <section class="panel provided-panel" id="provided-panel" hidden>
+      <div class="provided-head">
+        <h2>Provided reinforcement</h2>
+        <div class="tag" id="provided-tag" hidden>Pass</div>
+        <button type="button" class="provided-reset" id="provided-reset">Reset to automatic</button>
+      </div>
+      <p class="lede" id="provided-note">Automatic arrangement. Change a bar size, the number of bars, or the links, and the 1987 checks run again.</p>
+      <div class="grid">
+        <h3 class="group-label span-2">Tension</h3>
+        <label class="field"><span>Bar size</span><span class="control"><input id="prov-tension-size" inputmode="decimal" autocomplete="off" aria-label="Tension bar size"><small>mm</small></span></label>
+        <label class="field"><span>Number</span><span class="control"><input id="prov-tension-count" inputmode="numeric" autocomplete="off" aria-label="Tension bar number"><small>bars</small></span></label>
+        <div id="prov-compression" class="span-2">
+          <h3 class="group-label">Compression</h3>
+          <div class="grid">
+            <label class="field"><span>Bar size</span><span class="control"><input id="prov-compression-size" inputmode="decimal" autocomplete="off" aria-label="Compression bar size"><small>mm</small></span></label>
+            <label class="field"><span>Number</span><span class="control"><input id="prov-compression-count" inputmode="numeric" autocomplete="off" aria-label="Compression bar number"><small>bars</small></span></label>
+          </div>
+        </div>
+        <h3 class="group-label span-2">Links</h3>
+        <label class="field"><span>Bar size</span><span class="control"><input id="prov-link-size" inputmode="decimal" autocomplete="off" aria-label="Link bar size"><small>mm</small></span></label>
+        <label class="field"><span>Spacing</span><span class="control"><input id="prov-link-spacing" inputmode="decimal" autocomplete="off" aria-label="Link spacing"><small>mm</small></span></label>
+        <label class="field"><span>Legs</span><select id="prov-link-legs" aria-label="Link legs">
+          <option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option>
+        </select></label>
+      </div>
+      <p class="lede" id="provided-readout"></p>
+    </section>
+
+    <div id="output-detail"></div>
+
+    <footer class="foot">
+      <p>Code of Practice for the Structural Use of Concrete 1987 (Reprinted 1992), working-stress method. Clause 7 is not used.</p>
+      <p><a href="../rc-beam/">2013 beam calculator</a></p>
+      <p>This is a calculation aid. It does not replace design review by a qualified engineer.</p>
+    </footer>
+  </main>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
