@@ -76,12 +76,7 @@ function render() {
   if (userProvided) {
     const spacing = Number(fields.textForCalculation(spacingInput) ?? spacingInput.value);
     const diameter = Number(fields.textForCalculation(sizeInput) ?? sizeInput.value);
-    const breadth = input.kind === "ribbed" ? Number(input.b) : input.kind === "flat" ? Number(input.ly) / 2 : 1000;
-    input.provided = {
-      diameter,
-      spacing,
-      count: spacing > 0 ? Math.max(1, Math.round(breadth / spacing)) : 0,
-    };
+    input.provided = { diameter, spacing };
   }
   const result = designSlab(input);
   const outcome = summarise(result);

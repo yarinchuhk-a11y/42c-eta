@@ -17,6 +17,7 @@ import {
   concreteStresses,
   designElasticFlexure,
   designLoadFactorFlexure,
+  elasticStresses,
   layerCentroidFromSoffit,
   localBondStress,
   maxBarsInLayer,
@@ -25,6 +26,7 @@ import {
   shearRequirement,
   slabDistributionRatio,
   slabMainRatio,
+  spanDepthCheck,
   steelStresses,
   tabulatedCoefficient,
 } from "../../rc-beam-1987/js/cop1987.js";
@@ -136,24 +138,7 @@ function designOneWay(input) {
     { group: "Load", symbol: "w", clause: "2.2", value: loads.total, digits: 2, unit: "kN/m²", detail: "Self-weight from 2400 kg/m³ plus finishes and imposed load." },
     { group: "Moment", symbol: "M", clause: bending.clause, value: bending.moment, digits: 2, unit: "kNm", detail: bending.detail || "Working moment for a one-metre strip, unless a concentrated load sets the effective width." },
   );
-  if (shear.source === "required") {
-    designed.checks.push({
-      clause: "3.2.7",
-      state: "unchecked",
-      pass: null,
-      detail: "Not checked. Table 3.5 gives bending moments, not shear. Enter the design shear for this continuous span. Half the load on the span is the simply-supported reaction and is not used.",
-    });
-  } else if (shear.source === "simple") {
-    designed.notes.push({
-      clause: "3.2.7",
-      text: "No design shear was entered. The shear used is half the total load on the span, from equilibrium of a simply-supported span. It is not a Table 3.5 coefficient.",
-    });
-  } else if (shear.source === "cantilever") {
-    designed.notes.push({
-      clause: "3.2.7",
-      text: "No design shear was entered. The shear used is the full load on the span, from equilibrium of the cantilever.",
-    });
-  }
+  recordShearSource(designed, shear, "span");
   const distribution = slabDistributionRatio(input.deformed) * input.h * strip;
   designed.notes.push({
     clause: "3.2.1(3)",
@@ -360,19 +345,26 @@ function designFlat(input) {
 function designRibbed(input) {
   const loads = loadsOf(input, input.h);
   const spacing = input.ribSpacing;
-  const dead = loads.dead * (spacing / 1000);
-  const imposed = loads.imposed * (spacing / 1000);
+  const metres = spacing / 1000;
+  const dead = loads.dead * metres;
+  const imposed = loads.imposed * metres;
   const bending = oneWayMoments({ dead, imposed, spanMm: input.span, place: input.place });
   const topping = input.topping;
   const ribDepth = input.h - topping;
+  const shear = oneWayShear(
+    { ...input, shear: input.shear > 0 ? input.shear * metres : input.shear },
+    { total: loads.total * metres },
+  );
   const designed = designStrip({
     input: { ...input, h: input.h, cover: input.slipTiles ? 12 : input.cover },
     breadth: input.b + (input.blocksContribute ? input.blockWall : 0),
+    barBreadth: input.b,
     moment: Math.abs(bending.moment),
-    shear: (loads.total * (spacing / 1000) * (input.span / 1000)) / 2,
+    shear: shear.force ?? 0,
     face: bending.face,
     depthKey: input.place === "cantilever" ? "beam-cantilever" : input.place === "simple" ? "beam-simple" : "beam-continuous",
     beamCover: true,
+    rib: true,
   });
   const clear = spacing - input.b;
   designed.checks.push(
@@ -389,11 +381,12 @@ function designRibbed(input) {
     clause: "3.2.10",
     text: "Hollow-block permanent formwork is not counted for strength in this check unless a block wall is entered as contributing to the rib.",
   });
-  designed.ok = designed.checks.every((check) => check.pass !== false);
+  recordShearSource(designed, shear, "rib");
+  designed.ok = allPassed(designed.checks) && designed.tension?.feasible !== false;
   return designed;
 }
 
-function designStrip({ input, breadth, moment, shear, face, depthKey, outerBar = true, beamCover = false }) {
+function designStrip({ input, breadth, moment, shear, face, depthKey, outerBar = true, beamCover = false, rib = false, barBreadth = null }) {
   const concrete = concreteStresses(input.concreteGrade, { wind: input.wind, deformed: input.deformed });
   const steel = steelStresses(input.steelGrade, { wind: input.wind });
   const notes = [];
@@ -423,15 +416,14 @@ function designStrip({ input, breadth, moment, shear, face, depthKey, outerBar =
   const minimum = slabMainRatio(input.deformed) * breadth * input.h;
   const areaNeeded = Math.max(required.Ast ?? 0, minimum);
   const arrangement = provided
-    ? {
-      feasible: provided.count > 0 && provided.spacing > 0,
-      diameter: provided.diameter,
-      count: provided.count,
-      spacing: provided.spacing,
-      area: provided.count * barArea(provided.diameter),
-      text: `${provided.count} no. ${provided.diameter} mm at ${provided.spacing} mm`,
-    }
-    : arrangeSlabBars({ area: areaNeeded, breadth, cover: input.cover, aggregate: input.hagg, preferred: input.bar, effectiveDepth: d });
+    ? providedStripSteel({
+      provided,
+      breadth: rib ? (barBreadth ?? breadth) : breadth,
+      cover: input.cover,
+      aggregate: input.hagg,
+      rib,
+    })
+    : arrangeSlabBars({ area: areaNeeded, breadth: rib ? (barBreadth ?? breadth) : breadth, cover: input.cover, aggregate: input.hagg, preferred: input.bar, effectiveDepth: d });
   const shearResult = shear > 0 ? shearRequirement({
     shearForce: shear * 1e3,
     breadth,
@@ -474,7 +466,7 @@ function designStrip({ input, breadth, moment, shear, face, depthKey, outerBar =
       notes.push({ clause: "3.2.7(1)(e)", text: `Shear stress is above the slab exemption. Provide links for ${shearResult.mode === "full" ? "the whole shear" : "half the shear"}, Asv/s = ${shearResult.asvPerS.toFixed(3)} mm²/mm.` });
     }
   }
-  if (input.span > 0 && required.fs != null) {
+  if (input.span > 0 && input.method !== "load-factor" && required.fs != null) {
     const allowed = allowableSpanDepth(depthKey, required.fs, required.fc ?? 0);
     const actual = input.span / input.h;
     if (allowed) {
@@ -484,8 +476,29 @@ function designStrip({ input, breadth, moment, shear, face, depthKey, outerBar =
         pass: actual <= allowed + 1e-6,
       });
     }
+  } else if (input.span > 0 && input.method === "load-factor") {
+    const worked = arrangement.area > 0 && d > 0 && moment > 0
+      ? elasticStresses({
+        b: breadth,
+        d,
+        d2: input.cover + bar / 2,
+        Ast: arrangement.area,
+        Asc: 0,
+        m: MODULAR_RATIO,
+      }, moment * 1e6)
+      : null;
+    const known = worked && Number.isFinite(worked.fs) && Number.isFinite(worked.fc);
+    const stiffness = spanDepthCheck({
+      memberKey: depthKey,
+      span: input.span,
+      overallDepth: input.h,
+      steelStress: known ? worked.fs : null,
+      concreteStress: known ? worked.fc : null,
+      loadFactor: true,
+    });
+    if (stiffness) checks.push(stiffness);
   }
-  if (arrangement.diameter && shear > 0) {
+  if (arrangement.diameter && arrangement.count > 0 && shear > 0) {
     const bond = localBondStress(shear * 1e3, d, arrangement.diameter, arrangement.count || 1);
     checks.push({
       clause: "3.1.10(2)",
@@ -519,7 +532,10 @@ function designStrip({ input, breadth, moment, shear, face, depthKey, outerBar =
 }
 
 function flexureArea({ method, b, d, d2, moment, pcb, pst, psc, h }) {
-  if (!(moment > 0) || !(d > 0)) return { ok: true, Ast: 0, Asc: 0, fs: 0, fc: 0 };
+  if (!(moment > 0)) return { ok: true, Ast: 0, Asc: 0, fs: 0, fc: 0 };
+  if (!(d > 0) || !(b > 0)) {
+    return { ok: false, Ast: null, Asc: 0, fs: null, fc: null, reason: "The effective depth is not positive." };
+  }
   const common = { b, d, d2, moment, pcb, pst, psc, compressionCapArea: b * h };
   return method === "load-factor"
     ? designLoadFactorFlexure(common)
@@ -574,6 +590,80 @@ function loadsOf(input, thickness = input.h) {
   const self = selfWeightKnM2(thickness);
   const dead = self + input.finish;
   return { self, dead, imposed: input.imposed, total: dead + input.imposed };
+}
+
+function recordShearSource(designed, shear, member) {
+  const piece = member === "rib" ? "one rib" : "the span";
+  if (shear.source === "required") {
+    designed.checks.push({
+      clause: "3.2.7",
+      state: "unchecked",
+      pass: null,
+      detail: "Not checked. Table 3.5 gives bending moments, not shear. Enter the design shear for this continuous span. Half the load on the span is the simply-supported reaction and is not used.",
+    });
+  } else if (shear.source === "simple") {
+    designed.notes.push({
+      clause: "3.2.7",
+      text: `No design shear was entered. The shear used is half the total load on ${piece}, from equilibrium of a simply-supported span. It is not a Table 3.5 coefficient.`,
+    });
+  } else if (shear.source === "cantilever") {
+    designed.notes.push({
+      clause: "3.2.7",
+      text: `No design shear was entered. The shear used is the full load on ${piece}, from equilibrium of the cantilever.`,
+    });
+  } else if (shear.source === "entered" && member === "rib") {
+    designed.notes.push({
+      clause: "3.2.7",
+      text: "The entered shear, in kN/m, is applied to one rib at the stated centre spacing.",
+    });
+  }
+}
+
+function providedStripSteel({ provided, breadth, cover, aggregate, rib }) {
+  const diameter = Number(provided.diameter);
+  const spacing = Number(provided.spacing);
+  const one = diameter > 0 ? barArea(diameter) : 0;
+  if (!(diameter > 0) || !(spacing > 0) || !(breadth > 0)) {
+    return {
+      feasible: false,
+      diameter: diameter > 0 ? diameter : null,
+      count: 0,
+      spacing: spacing > 0 ? spacing : null,
+      area: 0,
+      text: "Enter a bar size and a spacing",
+    };
+  }
+  if (!rib) {
+    const count = breadth / spacing;
+    const area = count * one;
+    return {
+      feasible: true,
+      diameter,
+      count,
+      spacing,
+      area,
+      text: `${diameter} mm at ${spacing} mm`,
+    };
+  }
+  const placed = barsInRib({ breadth, cover, diameter, spacing, aggregate });
+  return {
+    feasible: placed.fits && placed.count > 0,
+    diameter,
+    count: placed.count,
+    spacing: placed.count > 1 ? spacing : null,
+    area: placed.count * one,
+    text: placed.count > 0 ? `${placed.count} no. ${diameter} mm in the rib` : "No bar fits in the rib",
+  };
+}
+
+function barsInRib({ breadth, cover, diameter, spacing, aggregate }) {
+  const centreSpan = breadth - 2 * cover - diameter;
+  if (!(centreSpan >= 0)) return { count: 0, fits: false };
+  const count = Math.floor(centreSpan / spacing + 1e-9) + 1;
+  const minPitch = diameter + minimumClearHorizontal(diameter, aggregate);
+  const pitchOk = count === 1 || spacing + 1e-6 >= minPitch;
+  const within = (count - 1) * spacing <= centreSpan + 1e-6;
+  return { count, fits: count >= 1 && pitchOk && within };
 }
 
 function oneWayShear(input, loads) {
@@ -673,16 +763,43 @@ function normaliseSlab(raw) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : NaN;
   };
-  const span = num(raw.span ?? raw.lx, 4500);
+  const positive = (value) => {
+    if (value == null || value === "") return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  };
+  const kind = raw.kind || "one";
+  const needsLy = kind === "two-simple" || kind === "two-restrained" || kind === "flat";
+  const ribbed = kind === "ribbed";
+  const h = positive(raw.h);
+  const span = positive(raw.span ?? raw.lx);
+  const ly = needsLy ? positive(raw.ly) : num(raw.ly, 0);
+  const cover = positive(raw.cover);
+  const ribBreadth = ribbed ? positive(raw.b) : num(raw.b, 125);
+  const ribSpacing = ribbed ? positive(raw.ribSpacing) : num(raw.ribSpacing, 600);
+  const topping = ribbed ? positive(raw.topping) : num(raw.topping, 50);
+  const head = kind === "flat" ? positive(raw.head) : num(raw.head, 1000);
+  const missing = [];
+  if (h == null) missing.push("thickness h");
+  if (span == null) missing.push("span Lx");
+  if (needsLy && ly == null) missing.push("long span Ly");
+  if (cover == null) missing.push("cover");
+  if (ribbed && ribBreadth == null) missing.push("rib breadth");
+  if (ribbed && ribSpacing == null) missing.push("rib spacing");
+  if (ribbed && topping == null) missing.push("topping");
+  if (kind === "flat" && head == null) missing.push("column head D");
+  if (missing.length) {
+    return { error: `Enter a positive ${missing.join(", ")}. Blank or zero geometry is not a section.` };
+  }
   const input = {
-    kind: raw.kind || "one",
-    h: num(raw.h, 150),
-    cover: num(raw.cover, 15),
+    kind,
+    h,
+    cover,
     bar: num(raw.bar, 12),
     hagg: num(raw.hagg, 20),
     span,
     lx: span,
-    ly: num(raw.ly, 6000),
+    ly,
     place: raw.place || "simple",
     panel: raw.panel || "interior",
     concreteGrade: num(raw.concreteGrade, 30),
@@ -699,7 +816,7 @@ function normaliseSlab(raw) {
     edgeDistance: num(raw.edgeDistance, 0),
     monolithic: yesNo(raw.monolithic),
     drops: yesNo(raw.drops),
-    head: num(raw.head, 1000),
+    head,
     strip: raw.strip || "column",
     face: raw.face || "top",
     station: raw.station || "interior-negative",
@@ -711,9 +828,9 @@ function normaliseSlab(raw) {
     perimeterSide: num(raw.perimeterSide, 0),
     columnEdge: yesNo(raw.columnEdge),
     equalSpans: yesNo(raw.equalSpans),
-    b: num(raw.b, 125),
-    ribSpacing: num(raw.ribSpacing, 600),
-    topping: num(raw.topping, 50),
+    b: ribBreadth,
+    ribSpacing,
+    topping,
     blocksContribute: Boolean(raw.blocksContribute),
     blockWall: num(raw.blockWall, 20),
     permanentBlocks: raw.permanentBlocks !== false,
@@ -721,7 +838,6 @@ function normaliseSlab(raw) {
     slipTiles: Boolean(raw.slipTiles),
     provided: raw.provided ?? null,
   };
-  if (!Number.isFinite(input.h) || !Number.isFinite(input.span)) return { error: "Enter the thickness and span as numbers." };
   return input;
 }
 

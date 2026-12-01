@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { selfWeightKnM2 } from "../../rc-beam-1987/js/cop1987.js";
+import { barArea, selfWeightKnM2 } from "../../rc-beam-1987/js/cop1987.js";
 import {
   concentratedEffectiveWidth,
   designSlab,
@@ -273,4 +273,201 @@ test("a continuous one-way slab does not treat a blank shear as half the span lo
   assert.ok(Math.abs(implied - 40) < 1e-6, `shear used ${implied} kN`);
   const w = selfWeightKnM2(200) + 1 + 2.5;
   assert.ok(Math.abs(implied - (w * 5) / 2) > 1);
+});
+
+test("blank or zero slab geometry is not replaced by a hidden default", () => {
+  const common = {
+    kind: "one",
+    place: "simple",
+    cover: 20,
+    bar: 12,
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 2.5,
+  };
+  const clearedThickness = designSlab({ ...common, h: "", span: 4000 });
+  const zeroThickness = designSlab({ ...common, h: 0, span: 4000 });
+  const clearedSpan = designSlab({ ...common, h: 200, span: "" });
+  for (const result of [clearedThickness, zeroThickness, clearedSpan]) {
+    assert.equal(result.ok, false);
+    assert.match(result.input.error, /Blank or zero geometry is not a section/);
+    assert.notEqual(result.input.h, 150);
+    assert.notEqual(result.input.span, 4500);
+    assert.equal(result.tension, undefined);
+  }
+  assert.match(clearedThickness.input.error, /thickness h/);
+  assert.match(clearedSpan.input.error, /span Lx/);
+  const clearedLy = designSlab({
+    ...common,
+    kind: "two-restrained",
+    panel: "interior",
+    h: 150,
+    span: 4000,
+    ly: "",
+    shear: 20,
+  });
+  assert.equal(clearedLy.ok, false);
+  assert.match(clearedLy.input.error, /long span Ly/);
+  assert.notEqual(clearedLy.input.ly, 6000);
+  const oneWayIgnoresLy = designSlab({ ...common, h: 150, span: 4000, ly: "" });
+  assert.equal(oneWayIgnoresLy.ok, true);
+  const clearedRib = designSlab({
+    kind: "ribbed",
+    h: 250,
+    b: "",
+    ribSpacing: 600,
+    topping: 50,
+    span: 4000,
+    cover: 25,
+    finish: 1,
+    imposed: 2.5,
+  });
+  assert.equal(clearedRib.ok, false);
+  assert.match(clearedRib.input.error, /rib breadth/);
+  assert.notEqual(clearedRib.input.b, 125);
+});
+
+test("a continuous ribbed slab does not take a blank shear as half the rib load", () => {
+  const common = {
+    kind: "ribbed",
+    h: 250,
+    topping: 50,
+    b: 125,
+    ribSpacing: 600,
+    span: 4000,
+    cover: 25,
+    bar: 12,
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 2.5,
+  };
+  for (const place of ["end-middle", "end-support", "interior-middle", "interior-support"]) {
+    const blank = designSlab({ ...common, place, shear: "" });
+    const check = blank.checks.find((item) => item.clause === "3.2.7");
+    assert.equal(check.state, "unchecked", place);
+    assert.match(check.detail, /Not checked/);
+    assert.match(check.detail, /not used/);
+    assert.equal(blank.ok, false, place);
+    assert.equal(blank.checks.some((item) => item.pass === false), false, place);
+    assert.equal(blank.shear, null, place);
+  }
+  const simple = designSlab({ ...common, place: "simple" });
+  assert.equal(simple.ok, true, simple.checks.filter((item) => item.pass !== true).map((item) => item.detail).join(" "));
+  assert.match(simple.notes.find((note) => note.clause === "3.2.7").text, /half the total load on one rib/);
+  assert.ok(simple.shear.v > 0);
+  const cantilever = designSlab({ ...common, place: "cantilever" });
+  assert.notEqual(cantilever.checks.find((item) => item.clause === "3.2.7")?.state, "unchecked");
+  assert.match(cantilever.notes.find((note) => note.clause === "3.2.7").text, /full load on one rib/);
+  assert.ok(Math.abs(cantilever.shear.v - 2 * simple.shear.v) < 1e-9);
+  const entered = designSlab({ ...common, place: "end-support", shear: 8 });
+  const stress = entered.checks.find((item) => String(item.clause).startsWith("3.2.7"));
+  assert.notEqual(stress.state, "unchecked");
+  assert.match(stress.detail, /Shear stress/);
+});
+
+test("provided bars on a one-metre strip use the spacing rate, and a rib counts the bars that fit", () => {
+  const result = designSlab({
+    kind: "one",
+    h: 150,
+    cover: 20,
+    bar: 12,
+    span: 4000,
+    place: "simple",
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 2.5,
+    provided: { diameter: 12, spacing: 220 },
+  });
+  const rate = (1000 / 220) * barArea(12);
+  const check = result.checks.find((item) => item.clause === "3.2.1(3)");
+  assert.ok(Math.abs(rate - 514.1) < 0.1);
+  assert.ok(Math.abs(result.flexure.designAst - 548.7) < 0.1);
+  assert.ok(Math.abs(result.tension.area - rate) < 1e-6);
+  assert.ok(result.tension.area < result.flexure.Ast);
+  assert.ok(rate < 5 * barArea(12));
+  assert.equal(check.pass, false);
+  assert.equal(result.ok, false);
+  const rib = designSlab({
+    kind: "ribbed",
+    h: 250,
+    topping: 50,
+    b: 125,
+    ribSpacing: 600,
+    span: 4000,
+    cover: 25,
+    place: "simple",
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 2.5,
+    shear: 5,
+    provided: { diameter: 12, spacing: 50 },
+  });
+  assert.equal(rib.tension.count, 2);
+  assert.ok(Math.abs(rib.tension.area - 2 * barArea(12)) < 1e-6);
+  const crowded = designSlab({
+    ...{
+      kind: "ribbed",
+      h: 250,
+      topping: 50,
+      b: 125,
+      ribSpacing: 600,
+      span: 4000,
+      cover: 25,
+      place: "simple",
+      concreteGrade: 30,
+      steelGrade: 460,
+      finish: 1,
+      imposed: 2.5,
+      shear: 5,
+    },
+    provided: { diameter: 32, spacing: 30 },
+  });
+  assert.equal(crowded.tension.feasible, false);
+  assert.equal(crowded.ok, false);
+  assert.equal(crowded.checks.some((item) => item.clause === "3.1.8" && item.pass === false), true);
+});
+
+test("a load-factor slab fails clause 3.1.9(1) when span/overall depth exceeds Table 3.3", () => {
+  const result = designSlab({
+    kind: "one",
+    h: 100,
+    cover: 20,
+    bar: 12,
+    span: 8000,
+    place: "simple",
+    method: "load-factor",
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 1.5,
+  });
+  const check = result.checks.find((item) => item.clause === "3.1.9(1)");
+  assert.equal(check.pass, false);
+  assert.equal(check.actual, 80);
+  assert.equal(check.basic, 30);
+  assert.equal(check.allowed, 25.5);
+  assert.match(check.detail, /3\.2\.6\(4\)/);
+  assert.equal(result.ok, false);
+  const within = designSlab({
+    kind: "one",
+    h: 200,
+    cover: 20,
+    bar: 12,
+    span: 4000,
+    place: "simple",
+    method: "load-factor",
+    concreteGrade: 30,
+    steelGrade: 460,
+    finish: 1,
+    imposed: 2.5,
+  });
+  const allowed = within.checks.find((item) => item.clause === "3.1.9(1)");
+  assert.equal(allowed.pass, true);
+  assert.equal(allowed.basic, 30);
+  assert.equal(allowed.allowed, 27);
+  assert.equal(within.ok, true, within.checks.filter((item) => item.pass !== true).map((item) => item.detail).join(" "));
 });
