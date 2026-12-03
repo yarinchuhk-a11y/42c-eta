@@ -119,9 +119,34 @@ export function equivalentUniformFactor(beta) {
   return interpolate(MLT_TABLE, beta);
 }
 
-/** Table 8.12 end-moment factor. ψ is the ratio of end moments, −1 to 1. */
+/**
+ * Table 8.12 end-moment factor, Cm = 0.6 + 0.4ψ ≥ 0.4.
+ * The formula applies only for −1 ≤ ψ ≤ 1. Outside that range the factor is
+ * not evaluated. ψ = 0 is an end-moment case, Cm = 0.6, not a uniform load.
+ */
 export function uniformMomentFactor(psi) {
+  if (!(psi >= -1 && psi <= 1)) return null;
   return Math.max(0.4, 0.6 + 0.4 * psi);
+}
+
+/**
+ * Table 8.11 kyx for a member susceptible to torsional deformations.
+ * plastic is the class 1 and class 2 column. The other column is class 3
+ * and class 4 effective properties. fcOverPcy is Fc / Pcy.
+ * Returns null when CmLT ≤ 0.25 so the denominator is not used.
+ */
+export function table811Kyx(plastic, lamBarY, cmLT, fcOverPcy) {
+  if (!(cmLT > 0.25) || !Number.isFinite(lamBarY) || !Number.isFinite(fcOverPcy)) return null;
+  const denom = cmLT - 0.25;
+  if (plastic) {
+    const reduced = 1 - (0.1 * lamBarY / denom) * fcOverPcy;
+    if (lamBarY < 0.4) return Math.min(0.6 + lamBarY, reduced);
+    const lower = 1 - (0.1 / denom) * fcOverPcy;
+    return Math.max(reduced, lower);
+  }
+  const reduced = 1 - (0.05 * lamBarY / denom) * fcOverPcy;
+  const upper = 1 - (0.05 / denom) * fcOverPcy;
+  return Math.min(reduced, upper);
 }
 
 function perry(py, lambda, eta) {
@@ -954,7 +979,18 @@ export function design(input) {
   let pcxResistance = null;
   let pcyResistance = null;
   if (axial > 0) {
-    if (!(lengthX > 0) || !(lengthY > 0)) {
+    const openEccentric = section.shape === "angle" || section.shape === "channel" || section.shape === "tee";
+    const designedBy879 = section.shape === "angle" && Boolean(input.trussWeb);
+    if (openEccentric && !designedBy879 && mx === 0 && my === 0 && !input.concentric) {
+      checks.push({
+        id: "compression",
+        label: "Compression resistance",
+        clause: "8.7.7",
+        status: "incomplete",
+        util: null,
+        detail: "Clause 8.7.7 requires the eccentricity of an angle, channel or tee connection to be considered with clause 8.9, unless the member is designed to clause 8.7.9. No design moment has been entered and the connection has not been confirmed as concentric, so the member is not designed as a concentric strut.",
+      });
+    } else if (!(lengthX > 0) || !(lengthY > 0)) {
       checks.push({ id: "compression", label: "Compression resistance", clause: "8.7", status: "incomplete", util: null, detail: "Effective lengths are required." });
     } else {
       const pyC = classForX === 4 || classification.classN === 4 ? pyr : py;
@@ -1056,66 +1092,93 @@ export function design(input) {
       const lamBarY = (ky * lengthY / section.iy) / (Math.PI * Math.sqrt(E / (classification.classN === 4 ? pyr : py)));
       const cmx = input.sway ? 0.9 : uniformMomentFactor(psiX);
       const cmy = input.sway ? 0.9 : uniformMomentFactor(psiY);
-      const rx = axialN / pcxResistance;
-      const ry = axialN / pcyResistance;
-      let kxx;
-      let kyy;
-      if (plastic) {
-        kxx = Math.min(cmx * (1 + (lamBarX - 0.2) * rx), cmx * (1 + 0.8 * rx));
-        if (section.shape === "box") {
-          kyy = Math.min(cmy * (1 + (lamBarY - 0.2) * ry), cmy * (1 + 0.8 * ry));
-        } else {
-          kyy = Math.min(cmy * (1 + (2 * lamBarY - 0.6) * ry), cmy * (1 + 1.4 * ry));
-        }
-      } else {
-        kxx = Math.min(cmx * (1 + 0.6 * lamBarX * rx), cmx * (1 + 0.6 * rx));
-        kyy = Math.min(cmy * (1 + 0.6 * lamBarY * ry), cmy * (1 + 0.6 * ry));
-      }
-      const kxy = plastic ? 0.6 * kyy : kyy;
-      const kyx = my === 0 ? 0 : (plastic ? 0.6 * kxx : 0.8 * kxx);
-      const mbUse = mx > 0 ? (ltbStatus === "checked" ? mb : ltbStatus === "not-required" ? mcxCap : null) : 1;
-      const mcyUse = my > 0 ? mcyCap : 1;
-      if (mx > 0 && ltbStatus === "incomplete") {
-        checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3", status: "incomplete", util: null, detail: "Mb from clause 8.3 is incomplete, so equation 8.9.3 is not evaluated. Mcx is not used in place of Mb." });
-      } else if ((mx > 0 && !mbUse) || (my > 0 && !mcyUse)) {
-        checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3", status: "incomplete", util: null, detail: "Moment capacity is incomplete, so the interaction is not evaluated." });
-      } else {
-        const one = axialN / pcxResistance + kxx * mxNmm / mbUse + kxy * myNmm / mcyUse;
-        const two = axialN / pcyResistance + kyx * mxNmm / mbUse + kyy * myNmm / mcyUse;
-        const util = Math.max(one, two);
+      if (cmx == null || cmy == null) {
         checks.push({
-          id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3",
-          status: util <= 1 ? "pass" : "fail", util, demand: util, capacity: 1, unit: "",
-          detail: `Table 8.10, ${plastic ? "plastic" : "elastic"} factors. kxx = ${kxx.toFixed(3)}, kyy = ${kyy.toFixed(3)}, kxy = ${kxy.toFixed(3)}, kyx = ${kyx.toFixed(3)}. Cmx = ${cmx.toFixed(2)}.`,
+          id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3", status: "incomplete", util: null,
+          detail: "Table 8.12 gives Cm = 0.6 + 0.4ψ, and not less than 0.4, only for an end-moment ratio ψ from -1 to 1. The entered ψ is outside that range, so the interaction is not evaluated.",
         });
+      } else {
+        const rx = axialN / pcxResistance;
+        const ry = axialN / pcyResistance;
+        let kxx;
+        let kyy;
+        if (plastic) {
+          kxx = Math.min(cmx * (1 + (lamBarX - 0.2) * rx), cmx * (1 + 0.8 * rx));
+          if (section.shape === "box") {
+            kyy = Math.min(cmy * (1 + (lamBarY - 0.2) * ry), cmy * (1 + 0.8 * ry));
+          } else {
+            kyy = Math.min(cmy * (1 + (2 * lamBarY - 0.6) * ry), cmy * (1 + 1.4 * ry));
+          }
+        } else {
+          kxx = Math.min(cmx * (1 + 0.6 * lamBarX * rx), cmx * (1 + 0.6 * rx));
+          kyy = Math.min(cmy * (1 + 0.6 * lamBarY * ry), cmy * (1 + 0.6 * ry));
+        }
+        const kxy = plastic ? 0.6 * kyy : kyy;
+        // The printed kxx and kxy rows of Table 8.11 reuse old y/z names. Those factors stay on the Table 8.10 expressions. Only kyx changes.
+        const susceptible = (section.shape === "I" || section.shape === "H") && ltbStatus === "checked";
+        const cmLT = mlt;
+        const kyx = susceptible
+          ? table811Kyx(plastic, lamBarY, cmLT, ry)
+          : (my === 0 ? 0 : (plastic ? 0.6 * kxx : 0.8 * kxx));
+        const mbUse = mx > 0 ? (ltbStatus === "checked" ? mb : ltbStatus === "not-required" ? mcxCap : null) : 1;
+        const mcyUse = my > 0 ? mcyCap : 1;
+        if (susceptible && kyx == null) {
+          checks.push({
+            id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3", status: "incomplete", util: null,
+            detail: "Table 8.11 kyx is not evaluated because CmLT is not greater than 0.25. The expression is not divided by zero or a negative term.",
+          });
+        } else if (mx > 0 && ltbStatus === "incomplete") {
+          checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3", status: "incomplete", util: null, detail: "Mb from clause 8.3 is incomplete, so equation 8.9.3 is not evaluated. Mcx is not used in place of Mb." });
+        } else if ((mx > 0 && !mbUse) || (my > 0 && !mcyUse)) {
+          checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3", status: "incomplete", util: null, detail: "Moment capacity is incomplete, so the interaction is not evaluated." });
+        } else {
+          const one = axialN / pcxResistance + kxx * mxNmm / mbUse + kxy * myNmm / mcyUse;
+          const two = axialN / pcyResistance + kyx * mxNmm / mbUse + kyy * myNmm / mcyUse;
+          const util = Math.max(one, two);
+          const factorText = susceptible
+            ? `Table 8.11, ${plastic ? "plastic" : "elastic"} factors. kyx is for a member susceptible to torsional deformations. kxx = ${kxx.toFixed(3)}, kxy = ${kxy.toFixed(3)}, kyy = ${kyy.toFixed(3)}, kyx = ${kyx.toFixed(3)}. CmLT = ${cmLT.toFixed(2)}. Cmx = ${cmx.toFixed(2)}.`
+            : `Table 8.10, ${plastic ? "plastic" : "elastic"} factors. kxx = ${kxx.toFixed(3)}, kyy = ${kyy.toFixed(3)}, kxy = ${kxy.toFixed(3)}, kyx = ${kyx.toFixed(3)}. Cmx = ${cmx.toFixed(2)}.`;
+          checks.push({
+            id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3",
+            status: util <= 1 ? "pass" : "fail", util, demand: util, capacity: 1, unit: "",
+            detail: factorText,
+          });
+        }
       }
     } else if (lengthX > 0 && lengthY > 0) {
-      const elasticX = (classification.classN === 4 ? pyr : py) * section.Zx;
-      const elasticY = (classification.classN === 4 ? pyr : py) * section.Zy;
-      const pcMin = Math.min(pcxResistance, pcyResistance);
-      const ncrX = (Math.PI ** 2) * E * section.Ix / (kx * lengthX) ** 2;
-      const ncrY = (Math.PI ** 2) * E * section.Iy / (ky * lengthY) ** 2;
-      if (axialN >= ncrX || axialN >= ncrY) {
-        checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.83", status: "fail", util: Infinity, detail: "The axial force reaches the Euler load used in the non-sway amplification." });
+      if (input.sway) {
+        checks.push({
+          id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2", status: "incomplete", util: null,
+          detail: "A sway member checked by clause 8.9.2 uses equation 8.79, with moments amplified by equation 8.82. This release does not collect λcr or the storey P-Δ terms, so equations 8.79 and 8.82 are not evaluated. Equation 8.83 applies only to a non-sway frame and is not used.",
+        });
       } else {
-        const ampX = 1 / (1 - axialN / ncrX);
-        const ampY = 1 / (1 - axialN / ncrY);
-        const mxUse = mxNmm * ampX;
-        const myUse = myNmm * ampY;
-        if (mx > 0 && ltbStatus === "incomplete") {
-          checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2", status: "incomplete", util: null, detail: "Mb from clause 8.3 is incomplete, so equations 8.80 and 8.81 are not evaluated. Mcx is not used in place of Mb." });
+        const elasticX = (classification.classN === 4 ? pyr : py) * section.Zx;
+        const elasticY = (classification.classN === 4 ? pyr : py) * section.Zy;
+        const pcMin = Math.min(pcxResistance, pcyResistance);
+        const ncrX = (Math.PI ** 2) * E * section.Ix / (kx * lengthX) ** 2;
+        const ncrY = (Math.PI ** 2) * E * section.Iy / (ky * lengthY) ** 2;
+        if (axialN >= ncrX || axialN >= ncrY) {
+          checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.83", status: "fail", util: Infinity, detail: "The axial force reaches the Euler load used in the non-sway amplification." });
         } else {
-          const first = axialN / pcMin + mxFactor * mxUse / elasticX + myFactor * myUse / elasticY;
-          let second = 0;
-          if (ltbStatus === "checked" && mb) {
-            second = axialN / pcMin + mlt * mxUse / mb + myFactor * myUse / elasticY;
+          const ampX = 1 / (1 - axialN / ncrX);
+          const ampY = 1 / (1 - axialN / ncrY);
+          const mxUse = mxNmm * ampX;
+          const myUse = myNmm * ampY;
+          if (mx > 0 && ltbStatus === "incomplete") {
+            checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2", status: "incomplete", util: null, detail: "Mb from clause 8.3 is incomplete, so equations 8.80 and 8.81 are not evaluated. Mcx is not used in place of Mb." });
+          } else {
+            const first = axialN / pcMin + mxFactor * mxUse / elasticX + myFactor * myUse / elasticY;
+            let second = 0;
+            if (ltbStatus === "checked" && mb) {
+              second = axialN / pcMin + mlt * mxUse / mb + myFactor * myUse / elasticY;
+            }
+            const util = Math.max(first, second);
+            checks.push({
+              id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2",
+              status: util <= 1 ? "pass" : "fail", util, demand: util, capacity: 1, unit: "",
+              detail: `Non-sway equations 8.80 and 8.81. Moments amplified by clause 8.83 (${ampX.toFixed(3)} and ${ampY.toFixed(3)}). Mcx and Mcy in this check are the elastic values py Z.`,
+            });
           }
-          const util = Math.max(first, second);
-          checks.push({
-            id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2",
-            status: util <= 1 ? "pass" : "fail", util, demand: util, capacity: 1, unit: "",
-            detail: `Non-sway equations 8.80 and 8.81. Moments amplified by clause 8.83 (${ampX.toFixed(3)} and ${ampY.toFixed(3)}). Mcx and Mcy in this check are the elastic values py Z.`,
-          });
         }
       }
     }

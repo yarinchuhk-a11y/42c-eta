@@ -86,10 +86,10 @@
               <option value="cantilever">Cantilever, mLT = 1</option>
             </select>
           </label>
-          <label class="field"><span>End-moment ratio, major axis</span>
+          <label class="field"><span>End-moment ratio, major axis (-1 to 1)</span>
             <span class="control"><input name="psiX" inputmode="decimal" value="1"><small>ψ</small></span>
           </label>
-          <label class="field"><span>End-moment ratio, minor axis</span>
+          <label class="field"><span>End-moment ratio, minor axis (-1 to 1)</span>
             <span class="control"><input name="psiY" inputmode="decimal" value="1"><small>ψ</small></span>
           </label>
           <label class="check wide"><input type="checkbox" name="destabilizing"> Destabilising load. For a simple beam, multiply LE by 1.2. For a cantilever, use the destabilising column of Table 8.1.</label>
@@ -116,7 +116,7 @@
             <label class="check wide"><input type="checkbox" name="cantileverIntermediate"> Intermediate lateral restraints, clause 8.3.4.3.2. The x-x length is the segment length.</label>
           </div>
           <label class="check wide" id="shear-centre-field" hidden><input type="checkbox" name="shearCentre"> Channel loads and restraints act at the shear centre, clause 8.3.5.3</label>
-          <label class="check wide"><input type="checkbox" name="sway"> Sway buckling mode, Cmx = Cmy = 0.9</label>
+          <label class="check wide"><input type="checkbox" name="sway"> Sway buckling mode. Where clause 8.9.3 is used, Cmx = Cmy = 0.9</label>
           <label class="check wide"><input type="checkbox" name="waiveSlenderness"> Clause 6.6.4 slenderness limit waived by second-order analysis or other measures</label>
         </div>
       </section>
@@ -143,7 +143,7 @@
       </section>
 
       <section class="panel" id="connection-panel">
-        <h2>Tension connection</h2>
+        <h2>Connection</h2>
         <div class="grid">
           <label class="field wide"><span>Connection of the axial force</span>
             <select name="connection" aria-label="Connection">
@@ -173,6 +173,7 @@
               <option value="tension">Heel in tension</option>
             </select>
           </label>
+          <label class="check wide" id="concentric-field" hidden><input type="checkbox" name="concentric"> The connection is concentric, so clause 8.7.7 does not apply</label>
           <label class="check wide" id="truss-field"><input type="checkbox" name="trussWeb"> Angle web member in a truss, clause 8.7.9</label>
           <label class="check wide" id="bolt-field"><input type="checkbox" name="singleBolt"> Single bolt, 80% of the two-bolt resistance</label>
         </div>
