@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1915">
+  <meta name="description" content="Structural steel member design to the Code of Practice for the Structural Use of Steel 2011 (2023 Edition), including amendments of April 2026.">
+  <title>Steel Section Design</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Hong Kong Buildings Department</p>
+        <h1>Steel section design</h1>
+        <p class="edition">Classification, section capacity and member buckling</p>
+      </div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36">
+          <path d="M6 8h24v4H16v5h10v4H16v7H6V8z" fill="none" stroke="#1c1915" stroke-width="1.6"/>
+          <path d="M18 14h12v3H18z" fill="#3d4c57"/>
+        </svg>
+      </div>
+    </header>
+    <p class="lede">Design effects are ultimate values. Deflection uses the unfactored imposed load. A result is Incomplete where this release does not evaluate the clause.</p>
+
+    <form id="steel-form" autocomplete="off">
+      <section class="panel">
+        <h2>Section and steel</h2>
+        <div class="grid">
+          <label class="field wide"><span>Section family</span>
+            <select name="family" aria-label="Section family"></select>
+          </label>
+          <label class="field"><span>Steel grade</span>
+            <select name="grade" aria-label="Steel grade">
+              <option>S235</option>
+              <option>S275</option>
+              <option value="S355" selected>S355</option>
+              <option>S450</option>
+              <option>S460</option>
+              <option>S550</option>
+              <option>S690</option>
+            </select>
+          </label>
+          <label class="field wide"><span>Find a size</span>
+            <input name="filter" aria-label="Filter section sizes" placeholder="For example 305x165">
+          </label>
+          <label class="field wide"><span>Standard size</span>
+            <select name="section" aria-label="Standard size"></select>
+          </label>
+          <label class="field wide" id="finish-field"><span>Hollow section finish</span>
+            <select name="finish" aria-label="Hollow section finish">
+              <option value="HF" selected>Hot-finished (BS EN 10210-2 properties)</option>
+              <option value="CF">Cold-formed, for Table 7.2 and Table 8.7 only</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Length and restraint</h2>
+        <div class="grid">
+          <label class="field"><span>Length between restraints, x-x</span>
+            <span class="control"><input name="lengthX" inputmode="decimal" value="6000"><small>mm</small></span>
+          </label>
+          <label class="field"><span>Length between restraints, y-y</span>
+            <span class="control"><input name="lengthY" inputmode="decimal" value="6000"><small>mm</small></span>
+          </label>
+          <label class="field"><span>Effective-length factor, x-x</span>
+            <span class="control"><input name="kx" inputmode="decimal" value="1"><small>K</small></span>
+          </label>
+          <label class="field"><span>Effective-length factor, y-y</span>
+            <span class="control"><input name="ky" inputmode="decimal" value="1"><small>K</small></span>
+          </label>
+          <label class="field wide" id="lv-field" hidden><span>Length between restraints about the v-axis, Lv</span>
+            <span class="control"><input name="lengthV" inputmode="decimal" value=""><small>mm</small></span>
+          </label>
+          <label class="field wide"><span>Lateral restraint of the compression flange</span>
+            <select name="restraint" aria-label="Lateral restraint">
+              <option value="full" selected>Full restraint, clause 8.2</option>
+              <option value="simple">Simple beam, LE = L, clause 8.14</option>
+              <option value="fixed">Compression flange restrained on plan, LE = 0.8L, clause 8.15</option>
+              <option value="unrestrained">Ends unrestrained, LE = 1.2L + 2D, clause 8.16</option>
+              <option value="segment">Segment between restraints, clause 8.3.4.2</option>
+              <option value="cantilever">Cantilever, mLT = 1</option>
+            </select>
+          </label>
+          <label class="field"><span>End-moment ratio, major axis</span>
+            <span class="control"><input name="psiX" inputmode="decimal" value="1"><small>ψ</small></span>
+          </label>
+          <label class="field"><span>End-moment ratio, minor axis</span>
+            <span class="control"><input name="psiY" inputmode="decimal" value="1"><small>ψ</small></span>
+          </label>
+          <label class="check wide"><input type="checkbox" name="destabilizing"> Destabilising load. For a simple beam, multiply LE by 1.2. For a cantilever, use the destabilising column of Table 8.1.</label>
+          <div id="cantilever-fields" class="grid wide" hidden>
+            <label class="field"><span>Cantilever support, Table 8.1</span>
+              <select name="cantileverSupport" aria-label="Cantilever support restraint">
+                <option value="">Not stated</option>
+                <option value="a">a) Continuous, lateral restraint to the top flange</option>
+                <option value="b">b) Continuous, partial torsional restraint</option>
+                <option value="c">c) Continuous, lateral and torsional restraint</option>
+                <option value="d">d) Restrained laterally, torsionally and on plan</option>
+              </select>
+            </label>
+            <label class="field"><span>Cantilever tip, Table 8.1</span>
+              <select name="cantileverTip" aria-label="Cantilever tip restraint">
+                <option value="">Not stated</option>
+                <option value="1">1) Free</option>
+                <option value="2">2) Lateral restraint to the top flange</option>
+                <option value="3">3) Torsional restraint</option>
+                <option value="4">4) Lateral and torsional restraint</option>
+              </select>
+            </label>
+            <label class="check wide"><input type="checkbox" name="tipMoment"> Dominant moment at the cantilever tip, clause 8.3.4.3.1</label>
+            <label class="check wide"><input type="checkbox" name="cantileverIntermediate"> Intermediate lateral restraints, clause 8.3.4.3.2. The x-x length is the segment length.</label>
+          </div>
+          <label class="check wide" id="shear-centre-field" hidden><input type="checkbox" name="shearCentre"> Channel loads and restraints act at the shear centre, clause 8.3.5.3</label>
+          <label class="check wide"><input type="checkbox" name="sway"> Sway buckling mode, Cmx = Cmy = 0.9</label>
+          <label class="check wide"><input type="checkbox" name="waiveSlenderness"> Clause 6.6.4 slenderness limit waived by second-order analysis or other measures</label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Design effects</h2>
+        <div class="grid">
+          <label class="field"><span>Axial force, compression positive</span>
+            <span class="control"><input name="axial" inputmode="decimal" value="0"><small>kN</small></span>
+          </label>
+          <label class="field"><span>Major-axis moment</span>
+            <span class="control"><input name="Mx" inputmode="decimal" value="120"><small>kNm</small></span>
+          </label>
+          <label class="field"><span>Minor-axis moment</span>
+            <span class="control"><input name="My" inputmode="decimal" value="0"><small>kNm</small></span>
+          </label>
+          <label class="field"><span>Shear parallel to the web</span>
+            <span class="control"><input name="Vx" inputmode="decimal" value="80"><small>kN</small></span>
+          </label>
+          <label class="field"><span>Shear parallel to the flanges</span>
+            <span class="control"><input name="Vy" inputmode="decimal" value="0"><small>kN</small></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel" id="connection-panel">
+        <h2>Tension connection</h2>
+        <div class="grid">
+          <label class="field wide"><span>Connection of the axial force</span>
+            <select name="connection" aria-label="Connection">
+              <option value="axial" selected>Through the centroid</option>
+              <option value="bolted">Single angle, channel or tee, bolted, clause 8.6.3</option>
+              <option value="welded">Single angle, channel or tee, welded, clause 8.6.3</option>
+            </select>
+          </label>
+          <label class="field"><span>Hole area</span>
+            <span class="control"><input name="holes" inputmode="decimal" value="0"><small>mm²</small></span>
+          </label>
+          <label class="field"><span>Where the holes are</span>
+            <select name="holesIn" aria-label="Hole location">
+              <option value="">Not stated</option>
+              <option value="connected">All in the connected leg, channel web or tee flange</option>
+            </select>
+          </label>
+          <label class="field" id="leg-field"><span>Connected angle leg</span>
+            <select name="connectedLeg" aria-label="Connected leg">
+              <option value="long" selected>Longer leg</option>
+              <option value="short">Shorter leg</option>
+            </select>
+          </label>
+          <label class="field" id="heel-field"><span>Equal-angle bending, clause 8.5</span>
+            <select name="heel" aria-label="Angle heel">
+              <option value="compression" selected>Heel in compression</option>
+              <option value="tension">Heel in tension</option>
+            </select>
+          </label>
+          <label class="check wide" id="truss-field"><input type="checkbox" name="trussWeb"> Angle web member in a truss, clause 8.7.9</label>
+          <label class="check wide" id="bolt-field"><input type="checkbox" name="singleBolt"> Single bolt, 80% of the two-bolt resistance</label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Imposed-load deflection</h2>
+        <div class="grid">
+          <label class="field"><span>Span or cantilever length</span>
+            <span class="control"><input name="span" inputmode="decimal" value=""><small>mm</small></span>
+          </label>
+          <label class="field"><span>Service imposed load</span>
+            <span class="control"><input name="serviceLoad" inputmode="decimal" value=""><small>kN or kN/m</small></span>
+          </label>
+          <label class="field"><span>Load pattern</span>
+            <select name="pattern" aria-label="Deflection load pattern">
+              <option value="udl" selected>Uniform load</option>
+              <option value="point">Point load at midspan or tip</option>
+            </select>
+          </label>
+          <label class="field"><span>Member</span>
+            <select name="support" aria-label="Deflection member">
+              <option value="simple" selected>Simply supported beam</option>
+              <option value="cantilever">Cantilever</option>
+            </select>
+          </label>
+          <label class="field wide"><span>Table 5.1 limit</span>
+            <select name="deflectionFinish" aria-label="Deflection limit">
+              <option value="other" selected>Other beam, span/200</option>
+              <option value="brittle">Plaster or other brittle finish, span/360</option>
+            </select>
+          </label>
+        </div>
+      </section>
+    </form>
+
+    <div class="results" id="results" aria-live="polite"></div>
+
+    <footer class="foot">
+      <p>Code of Practice for the Structural Use of Steel 2011 (2023 Edition), including amendments of April 2026.</p>
+      <p>Nominal dimensions are from Koyda Ltd Steel Section Tables (CC BY 4.0), for BS EN 10365, BS EN 10056-1 and hot-finished BS EN 10210-2. Resistances are calculated from this Code, not from a capacity catalogue. Joists and universal bearing piles are not in that dimension source. Plate girders, web openings, portal frames, laced struts, connections, composite construction, cold-formed open sections and fire design are outside this page.</p>
+      <p>This is a calculation aid. It does not replace design review by a qualified engineer.</p>
+    </footer>
+  </main>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+Section dimensions, and the published area and elastic-modulus values used only
+as a check on the properties calculated in this project, are from:
+
+  Koyda Ltd, Steel Section Tables
+  https://www.koyda.com/steel-section-tables/
+  Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Credit: Koyda Ltd, www.koyda.com
+
+The Koyda tables name these standards for the nominal sizes:
+
+  Universal beams, universal columns and parallel flange channels:
+    BS 4-1 / BS EN 10365
+  Equal and unequal angles: BS EN 10056-1
+  Hot-finished SHS, RHS and CHS: BS EN 10210-2
+
+Design resistances in this calculator are not taken from those tables or from
+any capacity catalogue. Resistances are calculated from the Code of Practice
+for the Structural Use of Steel 2011 (2023 Edition), with the April 2026
+amendments.
+
+Open-section properties are calculated from the nominal dimensions, including
+root fillets. For SHS and RHS, area and elastic properties are the published
+CC BY values, because the hot-finished corner radius is a permitted range
+rather than one number. Their plastic moduli use the shape factor calculated
+from those outer dimensions with an external corner radius equal to the
+thickness. CHS properties are the exact circular-tube formulae, which reproduce
+the published values.
+
+Joists are not included. Tapered-flange joists are not part of the current
+BS EN 10365 range in this source. Universal bearing piles are not in this
+source either; they are omitted rather than copied from a catalogue.

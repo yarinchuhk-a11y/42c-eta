@@ -1,0 +1,17 @@
+designation,section_type,standard,mass_kg_per_m,h_mm,b_mm,t_w_mm,t_f_mm,r_mm,c_y_cm,A_cm2,I_x_cm4,W_el_x_cm3,source
+430x100x64,PFC,BS 4-1 / BS EN 10365,64.4,430,100,11,19,15,2.62,82.1,21900,1020,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+380x100x54,PFC,BS 4-1 / BS EN 10365,54,380,100,9.5,17.5,15,2.79,68.7,15000,791,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+300x100x46,PFC,BS 4-1 / BS EN 10365,45.5,300,100,9,16.5,15,3.05,58,8230,549,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+300x90x41,PFC,BS 4-1 / BS EN 10365,41.4,300,90,9,15.5,12,2.6,52.7,7220,481,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+260x90x35,PFC,BS 4-1 / BS EN 10365,34.8,260,90,8,14,12,2.74,44.4,4730,364,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+260x75x28,PFC,BS 4-1 / BS EN 10365,27.6,260,75,7,12,12,2.1,35.1,3620,278,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+230x90x32,PFC,BS 4-1 / BS EN 10365,32.2,230,90,7.5,14,12,2.92,41,3520,306,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+230x75x26,PFC,BS 4-1 / BS EN 10365,25.7,230,75,6.5,12.5,12,2.3,32.7,2750,239,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+200x90x30,PFC,BS 4-1 / BS EN 10365,29.7,200,90,7,14,12,3.12,37.9,2520,252,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+200x75x23,PFC,BS 4-1 / BS EN 10365,23.4,200,75,6,12.5,12,2.48,29.9,1960,196,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+180x90x26,PFC,BS 4-1 / BS EN 10365,26.1,180,90,6.5,12.5,12,3.17,33.2,1820,202,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+180x75x20,PFC,BS 4-1 / BS EN 10365,20.3,180,75,6,10.5,12,2.41,25.9,1370,152,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+150x90x24,PFC,BS 4-1 / BS EN 10365,23.9,150,90,6.5,12,12,3.3,30.4,1160,155,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+150x75x18,PFC,BS 4-1 / BS EN 10365,17.9,150,75,5.5,10,12,2.58,22.8,861,115,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+125x65x15,PFC,BS 4-1 / BS EN 10365,14.8,125,65,5.5,9.5,12,2.25,18.8,483,77.3,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0
+100x50x10,PFC,BS 4-1 / BS EN 10365,10.2,100,50,5,8.5,9,1.73,13,208,41.5,Koyda Ltd | www.koyda.com | joe@koyda.com | 07753 213617 | CC BY 4.0

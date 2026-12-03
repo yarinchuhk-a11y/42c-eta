@@ -1,0 +1,9 @@
+{
+  "name": "cop-steel-section",
+  "private": true,
+  "type": "module",
+  "description": "Steel member design to the Hong Kong Code of Practice for the Structural Use of Steel 2011 (2023 Edition), with the April 2026 amendments.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
