@@ -41,6 +41,31 @@ const M_TABLE = [
   [-0.6, 0.48], [-0.7, 0.46], [-0.8, 0.44], [-0.9, 0.42], [-1, 0.4],
 ];
 
+/**
+ * Table 8.1. Each entry is [normal, destabilising] times L.
+ * Support rows a–d and tip cases 1–4 are the rows and columns of the table.
+ */
+export const TABLE_8_1 = {
+  a: { 1: [3.0, 7.5], 2: [2.7, 7.5], 3: [2.4, 4.5], 4: [2.1, 3.6] },
+  b: { 1: [2.0, 5.0], 2: [1.8, 5.0], 3: [1.6, 3.0], 4: [1.4, 2.4] },
+  c: { 1: [1.0, 2.5], 2: [0.9, 2.5], 3: [0.8, 1.5], 4: [0.7, 1.2] },
+  d: { 1: [0.8, 1.4], 2: [0.7, 1.4], 3: [0.6, 0.6], 4: [0.5, 0.5] },
+};
+
+/**
+ * Clause 8.3.4.3. Returns LE in the same units as length, or null when the
+ * Table 8.1 case is not identified. Never falls back to the span.
+ */
+export function cantileverEffectiveLength(length, support, tip, destabilizing, tipMoment, intermediate) {
+  const factors = TABLE_8_1[support]?.[Number(tip)];
+  if (!factors || !(length > 0)) return null;
+  const normalSpecial = !destabilizing && ((support === "c" && Number(tip) === 4) || (support === "d" && Number(tip) === 4));
+  if (intermediate && normalSpecial) return length;
+  let le = factors[destabilizing ? 1 : 0] * length;
+  if (tipMoment && !intermediate) le += Math.max(0.3 * le, 0.3 * length);
+  return le;
+}
+
 /** Table 8.2, D/B to the coefficient of ε². */
 const RHS_LTB_LIMITS = [
   [1.25, 770], [1.33, 670], [1.4, 580], [1.44, 550], [1.5, 515], [1.67, 435],
@@ -566,7 +591,8 @@ function result(id, label, clause, demand, capacity, unit, detail, incompleteDet
   };
 }
 
-function overall(checks) {
+function overall(checks, hasDemand) {
+  if (!hasDemand) return "Incomplete";
   const active = checks.filter((item) => item.status !== "na");
   if (active.some((item) => item.status === "fail")) return "Fail";
   if (active.some((item) => item.status === "incomplete")) return "Incomplete";
@@ -574,7 +600,26 @@ function overall(checks) {
   return "Pass";
 }
 
-function ltbLength(section, length, restraint, destabilizing) {
+function ltbLength(section, length, input) {
+  const restraint = input.restraint || "simple";
+  const destabilizing = Boolean(input.destabilizing);
+  if (restraint === "cantilever") {
+    const le = cantileverEffectiveLength(
+      length,
+      input.cantileverSupport,
+      input.cantileverTip,
+      destabilizing,
+      Boolean(input.tipMoment),
+      Boolean(input.cantileverIntermediate),
+    );
+    if (le == null) {
+      return {
+        ok: false,
+        detail: "Cantilever effective length is taken from Table 8.1. The support and tip conditions are not both given, so LE is not taken as the length.",
+      };
+    }
+    return { ok: true, le, clause: "8.3.4.3" };
+  }
   const span = length;
   let le = span;
   let clause = "8.14";
@@ -587,10 +632,10 @@ function ltbLength(section, length, restraint, destabilizing) {
   } else if (restraint === "segment") {
     le = destabilizing ? 1.2 * span : span;
     clause = "8.3.4.2";
-    return { le, clause };
+    return { ok: true, le, clause };
   }
   if (destabilizing && restraint !== "segment") le *= 1.2;
-  return { le, clause };
+  return { ok: true, le, clause };
 }
 
 /**
@@ -613,6 +658,8 @@ export function design(input) {
   const axialN = axial * 1000;
   const mxNmm = mx * 1e6;
   const myNmm = my * 1e6;
+  const deflectionActive = Boolean(input.deflection && Number(input.deflection.span) > 0 && Number(input.deflection.load) > 0);
+  const hasDemand = axial !== 0 || mx > 0 || my > 0 || vx > 0 || vy > 0 || deflectionActive;
 
   if (!strength.ok) {
     checks.push({
@@ -638,7 +685,9 @@ export function design(input) {
       detail: "A class 4 slender section is not permitted when high strength steel is used.",
     });
   }
-  const classBits = [`Class ${classReported} for the forces entered.`];
+  const classBits = hasDemand
+    ? [`Class ${classReported} for the forces entered.`]
+    : ["No design axial force, moment, shear or imposed deflection has been entered."];
   if (mx > 0) classBits.push(`Major-axis bending is class ${classification.classX}.`);
   if (my > 0) classBits.push(`Minor-axis bending is class ${classification.classY}.`);
   if (axial > 0) classBits.push(`Axial compression is class ${classification.classN}.`);
@@ -646,7 +695,7 @@ export function design(input) {
     id: "class",
     label: "Section class",
     clause: "7.2",
-    status: "pass",
+    status: hasDemand ? "pass" : "na",
     util: null,
     detail: `${classBits.join(" ")} ${classification.note}`,
   });
@@ -656,14 +705,19 @@ export function design(input) {
   const vcMinor = shearCapacity(py, shear.minor);
   const webSlender = (section.shape === "I" || section.shape === "H" || section.shape === "channel" || section.shape === "tee")
     && section.dWeb / (section.tw || section.t) > 70 * classification.eps;
-  checks.push(result(
-    "shear-x", "Shear parallel to the web", "8.2.1", vx, vcMajor / 1000, "kN",
-    `Av = ${shear.major.toFixed(0)} mm², Vc = py Av / √3`,
-  ));
-  checks.push(result(
-    "shear-y", "Shear parallel to the flanges", "8.2.1", vy, vcMinor / 1000, "kN",
-    `Av = ${shear.minor.toFixed(0)} mm², Vc = py Av / √3`,
-  ));
+  if (!hasDemand) {
+    checks.push(na("shear-x", "Shear parallel to the web", "8.2.1", "No design shear has been entered."));
+    checks.push(na("shear-y", "Shear parallel to the flanges", "8.2.1", "No design shear has been entered."));
+  } else {
+    checks.push(result(
+      "shear-x", "Shear parallel to the web", "8.2.1", vx, vcMajor / 1000, "kN",
+      `Av = ${shear.major.toFixed(0)} mm², Vc = py Av / √3`,
+    ));
+    checks.push(result(
+      "shear-y", "Shear parallel to the flanges", "8.2.1", vy, vcMinor / 1000, "kN",
+      `Av = ${shear.minor.toFixed(0)} mm², Vc = py Av / √3`,
+    ));
+  }
   if (webSlender && (vx > 0 || mx > 0)) {
     checks.push({
       id: "shear-buckling", label: "Web shear buckling", clause: "8.2.2.2", status: "incomplete", util: null,
@@ -727,33 +781,42 @@ export function design(input) {
 
   let mb = null;
   let leLT = null;
+  let ltbStatus = "na";
   const needsLtb = mx > 0 && restraint !== "full";
   const openLtb = section.shape === "I" || section.shape === "H" || section.shape === "channel";
   if (!needsLtb) {
+    ltbStatus = "not-required";
     checks.push(na("ltb", "Lateral-torsional buckling", "8.3", restraint === "full"
       ? "Full lateral restraint to clause 8.2. Lateral-torsional buckling is not checked."
       : "No major-axis moment."));
-  } else if (!(lengthX > 0)) {
+  } else if (section.shape !== "angle" && !(lengthX > 0)) {
+    ltbStatus = "incomplete";
     checks.push({ id: "ltb", label: "Lateral-torsional buckling", clause: "8.3", status: "incomplete", util: null, detail: "Segment length is required." });
   } else if (section.shape === "chs" || section.shape === "SHS" || (section.shape === "box" && Math.abs(section.h - section.b) < 0.1)) {
+    ltbStatus = "not-required";
     checks.push(na("ltb", "Lateral-torsional buckling", "8.3.5.1", "Lateral-torsional buckling need not be checked for this section."));
   } else if (section.shape === "box") {
-    const ratio = Math.max(section.h, section.b) / Math.min(section.h, section.b);
     const limit = rhsLimit(section.h / section.b, classification.eps);
-    const { le, clause } = ltbLength(section, lengthX, restraint, Boolean(input.destabilizing));
-    leLT = le;
-    const slenderness = le / section.iy;
-    if (slenderness <= limit) {
-      checks.push(na("ltb", "Lateral-torsional buckling", "8.3.5.1", `LE/ry = ${slenderness.toFixed(1)} does not exceed the Table 8.2 limit ${limit.toFixed(0)}.`));
+    const lengthResult = ltbLength(section, lengthX, input);
+    if (!lengthResult.ok) {
+      ltbStatus = "incomplete";
+      checks.push({ id: "ltb", label: "Lateral-torsional buckling", clause: "8.3.4.3", status: "incomplete", util: null, detail: lengthResult.detail });
     } else {
-      checks.push({
-        id: "ltb", label: "Lateral-torsional buckling", clause: "8.3.5.1", status: "incomplete", util: null,
-        detail: `LE/ry exceeds Table 8.2. Clause 8.3.5.3 gives λLT for equal-flange I, H and channel sections, not for this RHS.`,
-      });
+      leLT = lengthResult.le;
+      const slenderness = lengthResult.le / section.iy;
+      if (slenderness <= limit) {
+        ltbStatus = "not-required";
+        checks.push(na("ltb", "Lateral-torsional buckling", "8.3.5.1", `LE/ry = ${slenderness.toFixed(1)} does not exceed the Table 8.2 limit ${limit.toFixed(0)}.`));
+      } else {
+        ltbStatus = "incomplete";
+        checks.push({
+          id: "ltb", label: "Lateral-torsional buckling", clause: "8.3.5.1", status: "incomplete", util: null,
+          detail: `LE/ry exceeds Table 8.2. Clause 8.3.5.3 gives λLT for equal-flange I, H and channel sections, not for this RHS.`,
+        });
+      }
     }
-    void clause;
-    void ratio;
   } else if (section.shape === "tee" || (section.shape === "angle" && section.h !== section.b)) {
+    ltbStatus = "incomplete";
     checks.push({
       id: "ltb", label: "Lateral-torsional buckling", clause: section.shape === "tee" ? "8.3.5.3" : "8.5", status: "incomplete", util: null,
       detail: section.shape === "tee"
@@ -762,81 +825,121 @@ export function design(input) {
     });
   } else if (section.shape === "angle") {
     const legRatio = section.h / section.t;
+    const lengthV = Number(input.lengthV);
     if (legRatio > 15 * classification.eps) {
+      ltbStatus = "incomplete";
       checks.push({
         id: "ltb", label: "Single-angle buckling resistance", clause: "8.5", status: "incomplete", util: null,
         detail: "b/t exceeds 15ε, so equations 8.64 and 8.65 do not apply.",
       });
+    } else if (!(lengthV > 0)) {
+      ltbStatus = "incomplete";
+      checks.push({
+        id: "ltb", label: "Single-angle buckling resistance", clause: "8.5", status: "incomplete", util: null,
+        detail: "Lv, the distance between restraints against buckling about the v-axis, is required. Lx is not used in its place.",
+      });
     } else {
-      const { le } = ltbLength(section, lengthX, restraint, Boolean(input.destabilizing));
-      leLT = le;
-      const zx = section.Zx;
-      let capacity;
-      if (input.heel === "tension") {
-        const value = py * zx * (1350 * classification.eps - le / section.rv) / (1625 * classification.eps);
-        capacity = Math.max(0, Math.min(value, 0.8 * py * zx));
+      const lengthResult = ltbLength(section, lengthV, input);
+      if (!lengthResult.ok) {
+        ltbStatus = "incomplete";
+        checks.push({ id: "ltb", label: "Single-angle buckling resistance", clause: "8.3.4.3", status: "incomplete", util: null, detail: lengthResult.detail });
       } else {
-        capacity = 0.8 * py * zx;
+        leLT = lengthResult.le;
+        const zx = section.Zx;
+        let capacity;
+        if (input.heel === "tension") {
+          const value = py * zx * (1350 * classification.eps - lengthResult.le / section.rv) / (1625 * classification.eps);
+          capacity = Math.max(0, Math.min(value, 0.8 * py * zx));
+        } else {
+          capacity = 0.8 * py * zx;
+        }
+        mb = capacity;
+        ltbStatus = "checked";
+        checks.push(result("ltb", "Single-angle buckling resistance", input.heel === "tension" ? "8.65" : "8.64", mx, capacity / 1e6, "kNm",
+          input.heel === "tension"
+            ? `Heel in tension. LE = ${lengthResult.le.toFixed(0)} mm from Lv under clause ${lengthResult.clause}.`
+            : "Heel in compression. Mb = 0.8 py Zx."));
       }
-      mb = capacity;
-      checks.push(result("ltb", "Single-angle buckling resistance", input.heel === "tension" ? "8.65" : "8.64", mx, capacity / 1e6, "kNm",
-        input.heel === "tension"
-          ? "Heel in tension. Mb uses the smaller elastic modulus about the leg axis."
-          : "Heel in compression. Mb = 0.8 py Zx."));
     }
   } else if (openLtb) {
-    const { le, clause } = ltbLength(section, lengthX, restraint, Boolean(input.destabilizing));
-    leLT = le;
-    const betaW = classForX <= 2 ? 1 : classForX === 3 ? Math.min(1, seffX / section.Sx) : section.Zx / section.Sx;
-    const lateral = lateralSlenderness(section, le, pyX, betaW);
-    const pb = bendingStrength(pyX, lateral.lambdaLT, { welded: false });
-    let capacity;
-    if (classForX <= 2) capacity = pb * section.Sx;
-    else if (classForX === 3) capacity = pb * Math.max(section.Zx, Math.min(section.Sx, seffX));
-    else capacity = pb * (pyr / py) * section.Zx;
-    mb = capacity;
-    const demand = mlt * mx;
-    checks.push(result("ltb", "Buckling resistance moment", "8.3.5.2", demand, capacity / 1e6, "kNm",
-      `LE from clause ${clause}. λLT = ${lateral.lambdaLT.toFixed(1)} with u = 0.9 and x = D/T. pb = ${pb.toFixed(1)} N/mm². mLT = ${mlt.toFixed(2)}.`));
-    checks.push(result("ltb-section", "Moment not exceeding section capacity", "8.19", mx, mcx.capacity, "kNm",
-      "Mx ≤ Mcx in addition to the buckling check."));
+    if (section.shape === "channel" && !input.shearCentre) {
+      ltbStatus = "incomplete";
+      checks.push({
+        id: "ltb", label: "Lateral-torsional buckling", clause: "8.3.5.3", status: "incomplete", util: null,
+        detail: "Clause 8.3.5.3 allows the equal-flange method for a channel only when the loads pass through the shear centre and the boundary conditions apply there. That has not been confirmed.",
+      });
+    } else if (classForX === 4) {
+      ltbStatus = "incomplete";
+      checks.push({
+        id: "ltb", label: "Lateral-torsional buckling", clause: "8.29", status: "incomplete", util: null,
+        detail: "For a class 4 section, equation 8.29 sets βw = Zx,eff / Sx. Zeff is not calculated, so λLT is not evaluated and equation 8.24 is not applied with a substitute βw. pb is not taken from the reduced strength pyr.",
+      });
+    } else {
+      const lengthResult = ltbLength(section, lengthX, input);
+      if (!lengthResult.ok) {
+        ltbStatus = "incomplete";
+        checks.push({ id: "ltb", label: "Lateral-torsional buckling", clause: "8.3.4.3", status: "incomplete", util: null, detail: lengthResult.detail });
+      } else {
+        leLT = lengthResult.le;
+        const betaW = classForX <= 2 ? 1 : Math.min(1, seffX / section.Sx);
+        const lateral = lateralSlenderness(section, lengthResult.le, py, betaW);
+        const pb = bendingStrength(py, lateral.lambdaLT, { welded: false });
+        const capacity = classForX <= 2 ? pb * section.Sx : pb * Math.max(section.Zx, Math.min(section.Sx, seffX));
+        mb = capacity;
+        ltbStatus = "checked";
+        const demand = mlt * mx;
+        const channelNote = section.shape === "channel" ? " Loads and restraints are confirmed at the shear centre." : "";
+        checks.push(result("ltb", "Buckling resistance moment", "8.3.5.2", demand, capacity / 1e6, "kNm",
+          `LE = ${lengthResult.le.toFixed(0)} mm from clause ${lengthResult.clause}. λLT = ${lateral.lambdaLT.toFixed(1)} with u = 0.9 and x = D/T. pb = ${pb.toFixed(1)} N/mm² from py = ${py.toFixed(0)}. mLT = ${mlt.toFixed(2)}.${channelNote}`));
+        checks.push(result("ltb-section", "Moment not exceeding section capacity", "8.19", mx, mcx.capacity, "kNm",
+          "Mx ≤ Mcx in addition to the buckling check."));
+      }
+    }
   }
 
   const holes = Math.max(0, Number(input.holes) || 0);
   let tensionCapacity = null;
   if (axial < 0) {
-    const tension = -axialN;
-    let ae = section.A;
-    let holeNote = "No holes, Ae = Ag.";
-    if (holes > 0) {
-      const ke = KE_NET[grade];
-      if (ke == null) {
-        checks.push({
-          id: "tension", label: "Tension capacity", clause: "9.10", status: "incomplete", util: null,
-          detail: `The April 2026 amendment states Ke for S275, S355, S460, S550 and S690. ${grade} is not in that list.`,
-        });
-      } else {
-        const an = Math.max(0, section.A - holes);
-        ae = Math.min(ke * an, section.A);
-        holeNote = `ae = min(Ke an, ag) with Ke = ${ke}.`;
-      }
-    }
     const connection = input.connection || "axial";
     const eccentric = connection === "bolted" || connection === "welded";
     const canReduce = section.shape === "angle" || section.shape === "channel" || section.shape === "tee";
-    if (eccentric && canReduce && (holes === 0 || KE_NET[grade] != null)) {
-      let a1;
+    let a1 = section.A;
+    let a2 = 0;
+    if (canReduce) {
       if (section.shape === "angle") a1 = section.t * (input.connectedLeg === "short" ? section.b : section.h);
       else if (section.shape === "channel") a1 = section.tw * section.h;
       else a1 = section.tf * section.b;
-      const a2 = Math.max(0, section.A - a1);
-      const factor = connection === "bolted" ? 0.5 : 0.3;
-      tensionCapacity = py * Math.max(0, ae - factor * a2);
-      checks.push(result("tension", "Tension capacity", connection === "bolted" ? "8.67" : "8.68", -axial, tensionCapacity / 1000, "kN",
-        `${holeNote} Eccentric ${connection} connection, a2 = ${a2.toFixed(0)} mm².`));
-    } else if (holes === 0 || KE_NET[grade] != null) {
-      tensionCapacity = py * ae;
-      checks.push(result("tension", "Tension capacity", "8.66", -axial, tensionCapacity / 1000, "kN", holeNote));
+      a2 = Math.max(0, section.A - a1);
+    }
+    const holesLocated = holes === 0 || (input.holesIn === "connected" && eccentric && canReduce && holes <= a1);
+    if (holes > 0 && !holesLocated) {
+      checks.push({
+        id: "tension", label: "Tension capacity", clause: "9.3.4.4", status: "incomplete", util: null,
+        detail: "Clause 9.3.4.4 applies Ke to each element, ae = Ke an ≤ ag. A single hole area is not distributed across the member. State that every hole is in the connected leg, channel web or tee flange, or leave the check incomplete.",
+      });
+    } else if (holes > 0 && KE_NET[grade] == null) {
+      checks.push({
+        id: "tension", label: "Tension capacity", clause: "9.10", status: "incomplete", util: null,
+        detail: `The April 2026 amendment states Ke for S275, S355, S460, S550 and S690. ${grade} is not in that list.`,
+      });
+    } else {
+      let ae = section.A;
+      let holeNote = "No holes, Ae = Ag.";
+      if (holes > 0) {
+        const ke = KE_NET[grade];
+        const aeConnected = Math.min(ke * (a1 - holes), a1);
+        ae = aeConnected + a2;
+        holeNote = `Holes are in the connected element. ae = min(${ke} × an, ag) + outstanding area = ${ae.toFixed(0)} mm².`;
+      }
+      if (eccentric && canReduce) {
+        const factor = connection === "bolted" ? 0.5 : 0.3;
+        tensionCapacity = py * Math.max(0, ae - factor * a2);
+        checks.push(result("tension", "Tension capacity", connection === "bolted" ? "8.67" : "8.68", -axial, tensionCapacity / 1000, "kN",
+          `${holeNote} Eccentric ${connection} connection, a2 = ${a2.toFixed(0)} mm².`));
+      } else {
+        tensionCapacity = py * ae;
+        checks.push(result("tension", "Tension capacity", "8.66", -axial, tensionCapacity / 1000, "kN", holeNote));
+      }
     }
     if (Number.isFinite(lengthX) && lengthX / Math.min(section.ix, section.iy) > 300 && !input.waiveSlenderness) {
       checks.push(result("slender-tension", "Tension slenderness", "6.6.4", lengthX / Math.min(section.ix, section.iy), 300, "",
@@ -857,16 +960,20 @@ export function design(input) {
       const pyC = classForX === 4 || classification.classN === 4 ? pyr : py;
       const lambdaX = (kx * lengthX) / section.ix;
       const lambdaY = (ky * lengthY) / section.iy;
+      const lengthV = Number(input.lengthV);
       let lambdaV = null;
-      if (section.shape === "angle") {
-        const lengthV = Number(input.lengthV) > 0 ? Number(input.lengthV) : Math.max(lengthX, lengthY);
-        lambdaV = lengthV / section.rv;
-        if (input.trussWeb) {
+      if (section.shape === "angle" && input.trussWeb) {
+        if (!(lengthV > 0)) {
+          checks.push({
+            id: "compression", label: "Compression resistance", clause: "8.7.9", status: "incomplete", util: null,
+            detail: "Clause 8.7.9 needs Lv, the length between restraints about the v-axis. Lx and Ly are not used in its place.",
+          });
+        } else {
+          lambdaV = lengthV / section.rv;
           const eps = classification.eps;
           const lv = Math.max(lambdaV, 0.35 * 85.8 * eps + 0.7 * lambdaV);
           const lx = Math.max(lambdaX, 0.5 * 85.8 * eps + 0.7 * lambdaX);
           const ly = Math.max(lambdaY, 0.5 * 85.8 * eps + 0.7 * lambdaY);
-          lambdaV = lv;
           const vx = compressiveStrengthForSection(section, pyC, lx, "x", grade, finish);
           const vy = compressiveStrengthForSection(section, pyC, ly, "y", grade, finish);
           const vv = compressiveStrengthForSection(section, pyC, lv, "x", grade, finish);
@@ -877,8 +984,15 @@ export function design(input) {
           pcxResistance = resistance;
           pcyResistance = resistance;
           checks.push(result("compression", "Compression resistance", "8.7.9", axial, resistance / 1000, "kN",
-            `Truss web angle. λeff,v = ${lv.toFixed(1)}, λeff,x = ${lx.toFixed(1)}, λeff,y = ${ly.toFixed(1)}. Curve c. ${input.singleBolt ? "Single bolt, 80% of the two-bolt resistance." : "Two or more bolts."}`));
+            `Truss web angle. Lv = ${lengthV.toFixed(0)} mm. λeff,v = ${lv.toFixed(1)}, λeff,x = ${lx.toFixed(1)}, λeff,y = ${ly.toFixed(1)}. Curve c. ${input.singleBolt ? "Single bolt, 80% of the two-bolt resistance." : "Two or more bolts."}`));
         }
+      } else if (section.shape === "angle" && lengthV > 0) {
+        lambdaV = lengthV / section.rv;
+      } else if (section.shape === "angle") {
+        checks.push({
+          id: "compression-v", label: "Angle v-axis buckling", clause: "8.7.4", status: "incomplete", util: null,
+          detail: "Lv is not given, so buckling about the v-axis is not checked. Lx and Ly are not used in its place.",
+        });
       }
       if (!input.trussWeb) {
         const cx = compressiveStrengthForSection(section, pyC, lambdaX, "x", grade, finish);
@@ -959,9 +1073,11 @@ export function design(input) {
       }
       const kxy = plastic ? 0.6 * kyy : kyy;
       const kyx = my === 0 ? 0 : (plastic ? 0.6 * kxx : 0.8 * kxx);
-      const mbUse = mx > 0 ? (mb || mcxCap) : 1;
+      const mbUse = mx > 0 ? (ltbStatus === "checked" ? mb : ltbStatus === "not-required" ? mcxCap : null) : 1;
       const mcyUse = my > 0 ? mcyCap : 1;
-      if ((mx > 0 && !mbUse) || (my > 0 && !mcyUse)) {
+      if (mx > 0 && ltbStatus === "incomplete") {
+        checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3", status: "incomplete", util: null, detail: "Mb from clause 8.3 is incomplete, so equation 8.9.3 is not evaluated. Mcx is not used in place of Mb." });
+      } else if ((mx > 0 && !mbUse) || (my > 0 && !mcyUse)) {
         checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.3", status: "incomplete", util: null, detail: "Moment capacity is incomplete, so the interaction is not evaluated." });
       } else {
         const one = axialN / pcxResistance + kxx * mxNmm / mbUse + kxy * myNmm / mcyUse;
@@ -986,17 +1102,21 @@ export function design(input) {
         const ampY = 1 / (1 - axialN / ncrY);
         const mxUse = mxNmm * ampX;
         const myUse = myNmm * ampY;
-        const first = axialN / pcMin + mxFactor * mxUse / elasticX + myFactor * myUse / elasticY;
-        let second = 0;
-        if (mb && openLtb || (section.shape === "angle" && mb)) {
-          second = axialN / pcMin + mlt * mxUse / mb + myFactor * myUse / elasticY;
+        if (mx > 0 && ltbStatus === "incomplete") {
+          checks.push({ id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2", status: "incomplete", util: null, detail: "Mb from clause 8.3 is incomplete, so equations 8.80 and 8.81 are not evaluated. Mcx is not used in place of Mb." });
+        } else {
+          const first = axialN / pcMin + mxFactor * mxUse / elasticX + myFactor * myUse / elasticY;
+          let second = 0;
+          if (ltbStatus === "checked" && mb) {
+            second = axialN / pcMin + mlt * mxUse / mb + myFactor * myUse / elasticY;
+          }
+          const util = Math.max(first, second);
+          checks.push({
+            id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2",
+            status: util <= 1 ? "pass" : "fail", util, demand: util, capacity: 1, unit: "",
+            detail: `Non-sway equations 8.80 and 8.81. Moments amplified by clause 8.83 (${ampX.toFixed(3)} and ${ampY.toFixed(3)}). Mcx and Mcy in this check are the elastic values py Z.`,
+          });
         }
-        const util = Math.max(first, second);
-        checks.push({
-          id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2",
-          status: util <= 1 ? "pass" : "fail", util, demand: util, capacity: 1, unit: "",
-          detail: `Non-sway equations 8.80 and 8.81. Moments amplified by clause 8.83 (${ampX.toFixed(3)} and ${ampY.toFixed(3)}). Mcx and Mcy in this check are the elastic values py Z.`,
-        });
       }
     }
   }
@@ -1023,7 +1143,7 @@ export function design(input) {
   const live = checks.filter((item) => item.status === "pass" || item.status === "fail");
   const utilization = live.reduce((max, item) => Math.max(max, item.util || 0), 0);
   return {
-    status: overall(checks),
+    status: overall(checks, hasDemand),
     py,
     pyr,
     factors,

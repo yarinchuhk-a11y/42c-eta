@@ -61,7 +61,7 @@ function beam(overrides = {}) {
     tw: 6,
     tf: 10.2,
     r: 8.9,
-    bOut: (165 - 6) / 2 - 8.9,
+    bOut: (165 - 6) / 2,
     dWeb: 303.4 - 2 * 10.2 - 2 * 8.9,
     A: 5130,
     Ix: 85e6,
@@ -246,9 +246,17 @@ test("tension capacity uses gross area and the eccentric reductions", () => {
   const welded = design({ section, grade: "S355", axial: -50, restraint: "full", connection: "welded", connectedLeg: "long" });
   const weld = welded.checks.find((item) => item.id === "tension");
   close(weld.capacity, designStrength("S355", 10).py * (1900 - 0.3 * a2) / 1000, 1e-6, "welded angle");
-  const holed = design({ section, grade: "S355", axial: -50, restraint: "full", holes: 200 });
-  const net = holed.checks.find((item) => item.id === "tension");
-  close(net.capacity, designStrength("S355", 10).py * Math.min(1.1 * (1900 - 200), 1900) / 1000, 1e-6, "Ke");
+  const unspecified = design({ section, grade: "S355", axial: -50, restraint: "full", holes: 200 });
+  assert.equal(unspecified.checks.find((item) => item.id === "tension").status, "incomplete");
+  const located = design({
+    section, grade: "S355", axial: -50, restraint: "full", connection: "bolted",
+    connectedLeg: "long", holes: 200, holesIn: "connected",
+  });
+  const outstanding = a2;
+  const ae = Math.min(1.1 * (a1 - 200), a1) + outstanding;
+  const net = located.checks.find((item) => item.id === "tension");
+  close(net.capacity, designStrength("S355", 10).py * (ae - 0.5 * outstanding) / 1000, 1e-6, "element ae");
+  assert.ok(net.capacity < designStrength("S355", 10).py * Math.min(1.1 * (1900 - 200), 1900) / 1000);
 });
 
 test("equal-angle buckling resistance follows equations 8.64 and 8.65", () => {
@@ -258,7 +266,7 @@ test("equal-angle buckling resistance follows equations 8.64 and 8.65", () => {
     Ix: 1.8e6, Iy: 1.8e6, ix: 30, iy: 30, rv: 19.5, bOut: 100, dWeb: 100,
   };
   const compression = design({
-    section, grade: "S275", Mx: 1, restraint: "simple", lengthX: 1000, heel: "compression",
+    section, grade: "S275", Mx: 1, restraint: "simple", lengthX: 1000, lengthV: 1000, heel: "compression",
   });
   const heel = compression.checks.find((item) => item.id === "ltb");
   close(heel.capacity, 0.8 * py * section.Zx / 1e6, 1e-6, "8.64");
@@ -266,8 +274,12 @@ test("equal-angle buckling resistance follows equations 8.64 and 8.65", () => {
   const le = 1000;
   const expected = py * section.Zx * (1350 * eps - le / section.rv) / (1625 * eps) / 1e6;
   const tension = design({
+    section, grade: "S275", Mx: 1, restraint: "simple", lengthX: 4000, lengthV: 1000, heel: "tension",
+  });
+  const missingLv = design({
     section, grade: "S275", Mx: 1, restraint: "simple", lengthX: 1000, heel: "tension",
   });
+  assert.equal(missingLv.checks.find((item) => item.id === "ltb").status, "incomplete");
   close(tension.checks.find((item) => item.id === "ltb").capacity, Math.min(expected, 0.8 * py * section.Zx / 1e6), 1e-6, "8.65");
 });
 
@@ -386,6 +398,99 @@ test("deflection is compared with Table 5.1", () => {
   const delta = 5 * 10 * 8000 ** 4 / (384 * E * section.Ix);
   close(check.demand, delta, 1e-6, "deflection");
   close(check.capacity, 8000 / 360, 1e-9, "span/360");
+});
+
+test("flange outstand is measured from the web face, not inside the root", () => {
+  const py = 275;
+  const rolled = {
+    shape: "I", h: 250, b: 200, tw: 8, tf: 10, r: 15,
+    bOut: (200 - 8) / 2,
+    dWeb: 250 - 2 * 10 - 2 * 15,
+    A: 6000, Ix: 1, Iy: 1, ix: 10, iy: 10, Zx: 1, Zy: 1, Sx: 2, Sy: 2,
+  };
+  assert.equal(rolled.bOut, 96);
+  assert.ok(rolled.bOut / rolled.tf > 9);
+  assert.ok((rolled.bOut - rolled.r) / rolled.tf < 9);
+  assert.equal(classifySection(rolled, py, 0, { x: 1, y: 0 }).classX, 2);
+  const channel = {
+    shape: "channel", h: 160, b: 113, tw: 8, tf: 10, r: 20,
+    bOut: 113 - 8,
+    dWeb: 100,
+    A: 4000, Ix: 1, Iy: 1, ix: 10, iy: 10, Zx: 1, Zy: 1, Sx: 2, Sy: 2,
+  };
+  assert.equal(channel.bOut, 105);
+  assert.ok(channel.bOut / channel.tf > 10);
+  assert.ok((channel.bOut - channel.r) / channel.tf <= 9);
+  assert.equal(classifySection(channel, py, 0, { x: 1, y: 0 }).classX, 3);
+  const ub = SECTIONS.find((item) => item.id === "UB:305x165x40");
+  const pfc = SECTIONS.find((item) => item.family === "PFC");
+  assert.equal(ub.bOut, (ub.b - ub.tw) / 2);
+  assert.equal(pfc.bOut, pfc.b - pfc.tw);
+});
+
+test("cantilever effective length comes from Table 8.1", () => {
+  const section = beam();
+  const py = 355;
+  const length = 2000;
+  const missing = design({ section, grade: "S355", Mx: 10, restraint: "cantilever", lengthX: length });
+  const missingLtb = missing.checks.find((item) => item.id === "ltb");
+  assert.equal(missingLtb.status, "incomplete");
+  assert.match(missingLtb.detail, /Table 8.1/);
+  const free = design({
+    section, grade: "S355", Mx: 10, restraint: "cantilever", lengthX: length,
+    cantileverSupport: "a", cantileverTip: "1",
+  });
+  const le = 3 * length;
+  const x = section.h / section.tf;
+  const lambda = le / section.iy;
+  const v = 1 / (1 + 0.05 * (lambda / x) ** 2) ** 0.25;
+  const pb = bendingStrength(py, 0.9 * v * lambda);
+  close(free.checks.find((item) => item.id === "ltb").capacity, pb * section.Sx / 1e6, 1e-4, "Table 8.1 a1");
+  const destabilised = design({
+    section, grade: "S355", Mx: 10, restraint: "cantilever", lengthX: length,
+    cantileverSupport: "a", cantileverTip: "1", destabilizing: true,
+  });
+  const leDestabilised = 7.5 * length;
+  const lambdaDestabilised = leDestabilised / section.iy;
+  const vDestabilised = 1 / (1 + 0.05 * (lambdaDestabilised / x) ** 2) ** 0.25;
+  const pbDestabilised = bendingStrength(py, 0.9 * vDestabilised * lambdaDestabilised);
+  close(destabilised.checks.find((item) => item.id === "ltb").capacity, pbDestabilised * section.Sx / 1e6, 1e-4, "Table 8.1 destabilising");
+  assert.notEqual(free.checks.find((item) => item.id === "ltb").capacity, destabilised.checks.find((item) => item.id === "ltb").capacity);
+  const tip = design({
+    section, grade: "S355", Mx: 10, restraint: "cantilever", lengthX: length,
+    cantileverSupport: "a", cantileverTip: "1", tipMoment: true,
+  });
+  const leTip = le + Math.max(0.3 * le, 0.3 * length);
+  const lambdaTip = leTip / section.iy;
+  const vTip = 1 / (1 + 0.05 * (lambdaTip / x) ** 2) ** 0.25;
+  close(tip.checks.find((item) => item.id === "ltb").capacity, bendingStrength(py, 0.9 * vTip * lambdaTip) * section.Sx / 1e6, 1e-4, "tip moment");
+});
+
+test("no design effects are Incomplete, and incomplete Mb is not replaced", () => {
+  const section = beam();
+  assert.equal(design({ section, grade: "S355", restraint: "full" }).status, "Incomplete");
+  const slender = beam({ bOut: 220, tf: 8 });
+  const buckled = design({
+    section: slender, grade: "S275", axial: 100, Mx: 20, lengthX: 4000, lengthY: 4000, restraint: "simple",
+  });
+  const ltb = buckled.checks.find((item) => item.id === "ltb");
+  const interaction = buckled.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(ltb.status, "incomplete");
+  assert.equal(interaction.status, "incomplete");
+  assert.match(interaction.detail, /not used in place of Mb/);
+});
+
+test("channel lateral-torsional buckling needs the shear-centre confirmation", () => {
+  const section = {
+    ...beam(), shape: "channel", bOut: 113 - 8, b: 113, tw: 8, tf: 10.2,
+  };
+  const unconfirmed = design({ section, grade: "S355", Mx: 10, lengthX: 3000, restraint: "simple" });
+  assert.equal(unconfirmed.checks.find((item) => item.id === "ltb").status, "incomplete");
+  const confirmed = design({
+    section, grade: "S355", Mx: 10, lengthX: 3000, restraint: "simple", shearCentre: true,
+  });
+  assert.equal(confirmed.checks.find((item) => item.id === "ltb").status, "pass");
+  assert.match(confirmed.checks.find((item) => item.id === "ltb").detail, /shear centre/);
 });
 
 test("high strength class 4 is not permitted", () => {

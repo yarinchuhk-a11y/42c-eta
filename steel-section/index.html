@@ -73,6 +73,9 @@
           <label class="field"><span>Effective-length factor, y-y</span>
             <span class="control"><input name="ky" inputmode="decimal" value="1"><small>K</small></span>
           </label>
+          <label class="field wide" id="lv-field" hidden><span>Length between restraints about the v-axis, Lv</span>
+            <span class="control"><input name="lengthV" inputmode="decimal" value=""><small>mm</small></span>
+          </label>
           <label class="field wide"><span>Lateral restraint of the compression flange</span>
             <select name="restraint" aria-label="Lateral restraint">
               <option value="full" selected>Full restraint, clause 8.2</option>
@@ -89,7 +92,30 @@
           <label class="field"><span>End-moment ratio, minor axis</span>
             <span class="control"><input name="psiY" inputmode="decimal" value="1"><small>ψ</small></span>
           </label>
-          <label class="check wide"><input type="checkbox" name="destabilizing"> Destabilising load, multiply LE by 1.2</label>
+          <label class="check wide"><input type="checkbox" name="destabilizing"> Destabilising load. For a simple beam, multiply LE by 1.2. For a cantilever, use the destabilising column of Table 8.1.</label>
+          <div id="cantilever-fields" class="grid wide" hidden>
+            <label class="field"><span>Cantilever support, Table 8.1</span>
+              <select name="cantileverSupport" aria-label="Cantilever support restraint">
+                <option value="">Not stated</option>
+                <option value="a">a) Continuous, lateral restraint to the top flange</option>
+                <option value="b">b) Continuous, partial torsional restraint</option>
+                <option value="c">c) Continuous, lateral and torsional restraint</option>
+                <option value="d">d) Restrained laterally, torsionally and on plan</option>
+              </select>
+            </label>
+            <label class="field"><span>Cantilever tip, Table 8.1</span>
+              <select name="cantileverTip" aria-label="Cantilever tip restraint">
+                <option value="">Not stated</option>
+                <option value="1">1) Free</option>
+                <option value="2">2) Lateral restraint to the top flange</option>
+                <option value="3">3) Torsional restraint</option>
+                <option value="4">4) Lateral and torsional restraint</option>
+              </select>
+            </label>
+            <label class="check wide"><input type="checkbox" name="tipMoment"> Dominant moment at the cantilever tip, clause 8.3.4.3.1</label>
+            <label class="check wide"><input type="checkbox" name="cantileverIntermediate"> Intermediate lateral restraints, clause 8.3.4.3.2. The x-x length is the segment length.</label>
+          </div>
+          <label class="check wide" id="shear-centre-field" hidden><input type="checkbox" name="shearCentre"> Channel loads and restraints act at the shear centre, clause 8.3.5.3</label>
           <label class="check wide"><input type="checkbox" name="sway"> Sway buckling mode, Cmx = Cmy = 0.9</label>
           <label class="check wide"><input type="checkbox" name="waiveSlenderness"> Clause 6.6.4 slenderness limit waived by second-order analysis or other measures</label>
         </div>
@@ -126,8 +152,14 @@
               <option value="welded">Single angle, channel or tee, welded, clause 8.6.3</option>
             </select>
           </label>
-          <label class="field"><span>Hole area deducted</span>
+          <label class="field"><span>Hole area</span>
             <span class="control"><input name="holes" inputmode="decimal" value="0"><small>mm²</small></span>
+          </label>
+          <label class="field"><span>Where the holes are</span>
+            <select name="holesIn" aria-label="Hole location">
+              <option value="">Not stated</option>
+              <option value="connected">All in the connected leg, channel web or tee flange</option>
+            </select>
           </label>
           <label class="field" id="leg-field"><span>Connected angle leg</span>
             <select name="connectedLeg" aria-label="Connected leg">

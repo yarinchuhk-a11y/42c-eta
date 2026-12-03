@@ -98,7 +98,7 @@ h1 {
   gap: 10px 12px;
 }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; }
-.field.wide { grid-column: 1 / -1; }
+.field.wide, .wide { grid-column: 1 / -1; }
 .field span { color: var(--muted); }
 .control { display: flex; align-items: center; gap: 6px; min-width: 0; }
 input, select {

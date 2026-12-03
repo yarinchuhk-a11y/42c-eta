@@ -55,6 +55,9 @@ function fillSections(preferred) {
   document.querySelector("#heel-field").hidden = familySelect.value !== "EA";
   document.querySelector("#truss-field").hidden = !angle;
   document.querySelector("#bolt-field").hidden = !angle;
+  document.querySelector("#lv-field").hidden = !angle;
+  document.querySelector("#shear-centre-field").hidden = familySelect.value !== "PFC";
+  document.querySelector("#cantilever-fields").hidden = form.elements.restraint.value !== "cantilever";
 }
 
 function numberFrom(name, fallback) {
@@ -82,6 +85,12 @@ function render() {
     ky: numberFrom("ky", 1),
     restraint: form.elements.restraint.value,
     destabilizing: form.elements.destabilizing.checked,
+    cantileverSupport: form.elements.cantileverSupport.value,
+    cantileverTip: form.elements.cantileverTip.value,
+    tipMoment: form.elements.tipMoment.checked,
+    cantileverIntermediate: form.elements.cantileverIntermediate.checked,
+    shearCentre: form.elements.shearCentre.checked,
+    lengthV: numberFrom("lengthV", null),
     sway: form.elements.sway.checked,
     waiveSlenderness: form.elements.waiveSlenderness.checked,
     psiX: numberFrom("psiX", 1),
@@ -93,6 +102,7 @@ function render() {
     Vy: numberFrom("Vy", 0),
     connection: form.elements.connection.value,
     holes: numberFrom("holes", 0),
+    holesIn: form.elements.holesIn.value,
     connectedLeg: form.elements.connectedLeg.value,
     heel: form.elements.heel.value,
     trussWeb: form.elements.trussWeb.checked,
@@ -143,7 +153,7 @@ for (const input of form.querySelectorAll("input")) {
   if (input.type !== "checkbox") fields.noteEdit(input);
 }
 form.addEventListener("input", (event) => {
-  if (event.target.name === "family" || event.target.name === "filter") {
+  if (event.target.name === "family" || event.target.name === "filter" || event.target.name === "restraint") {
     fillSections(event.target.name === "family" ? "" : sectionSelect.value);
   }
   if (event.target.tagName === "INPUT" && event.target.type !== "checkbox") fields.noteEdit(event.target);

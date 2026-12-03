@@ -122,7 +122,9 @@ def section_i(height, breadth, web, flange, radius, pitch):
             outside = (grid_x - center_x) ** 2 + (grid_y - center_y) ** 2 >= radius ** 2
             material |= span_x & span_y & outside
     found = props_from_mask(material, xs, ys)
-    found["bOut"] = max(0.0, (breadth - web) / 2 - radius)
+    # Figure 7.1: flange outstand b runs from the face of the web to the tip.
+    # The root radius is not deducted. Web depth d is between the fillets.
+    found["bOut"] = max(0.0, (breadth - web) / 2)
     found["dWeb"] = max(0.0, height - 2 * flange - 2 * radius)
     return found
 
@@ -143,7 +145,8 @@ def section_channel(height, breadth, web, flange, radius, pitch):
         outside = (grid_x - center_x) ** 2 + (grid_y - center_y) ** 2 >= radius ** 2
         material |= span_x & span_y & outside
     found = props_from_mask(material, xs, ys)
-    found["bOut"] = max(0.0, breadth - web - radius)
+    # Figure 7.1: channel outstand from the face of the web to the flange tip.
+    found["bOut"] = max(0.0, breadth - web)
     found["dWeb"] = max(0.0, height - 2 * flange - 2 * radius)
     return found
 
@@ -412,7 +415,7 @@ def main():
             outside = (grid_x - center_x) ** 2 + (grid_y - center_y) ** 2 >= radius ** 2
             material |= span_x & span_y & outside
         found = props_from_mask(material, xs, ys)
-        found["bOut"] = max(0.0, (breadth - web) / 2 - radius)
+        found["bOut"] = max(0.0, (breadth - web) / 2)
         found["dWeb"] = height
         mass = parent["mass"] / 2
         designation = f"{parent['name']} from {parent['family']}"
