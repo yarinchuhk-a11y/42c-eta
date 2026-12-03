@@ -54,6 +54,8 @@ function fillSections(preferred) {
   document.querySelector("#leg-field").hidden = !angle;
   document.querySelector("#heel-field").hidden = familySelect.value !== "EA";
   document.querySelector("#truss-field").hidden = !angle;
+  const eccentric = angle || familySelect.value === "PFC" || familySelect.value === "TEE";
+  document.querySelector("#concentric-field").hidden = !eccentric;
   document.querySelector("#bolt-field").hidden = !angle;
   document.querySelector("#lv-field").hidden = !angle;
   document.querySelector("#shear-centre-field").hidden = familySelect.value !== "PFC";
@@ -106,6 +108,7 @@ function render() {
     connectedLeg: form.elements.connectedLeg.value,
     heel: form.elements.heel.value,
     trussWeb: form.elements.trussWeb.checked,
+    concentric: form.elements.concentric.checked,
     singleBolt: form.elements.singleBolt.checked,
     deflection: span > 0 && serviceLoad > 0 ? {
       span,

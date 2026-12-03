@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { SECTIONS } from "./sections.js";
 import {
@@ -12,6 +13,7 @@ import {
   equivalentMomentFactor,
   equivalentUniformFactor,
   shearCapacity,
+  table811Kyx,
   uniformMomentFactor,
 } from "./cop-steel.js";
 
@@ -498,4 +500,313 @@ test("high strength class 4 is not permitted", () => {
   const result = design({ section, grade: "S550", Mx: 10, restraint: "full" });
   assert.equal(result.checks.find((item) => item.id === "class4-hs").status, "fail");
   assert.equal(result.status, "Fail");
+});
+
+function rolledIAtMinorSlenderness(section, lamBarY) {
+  const py = 355;
+  const lambdaY = lamBarY * Math.PI * Math.sqrt(E / py);
+  const lengthY = lambdaY * section.iy;
+  const pcy = compressiveStrength(py, lambdaY, "b");
+  const axial = 0.5 * section.A * pcy / 1000;
+  return { py, lambdaY, lengthY, pcy, axial };
+}
+
+test("Table 8.11 kyx is not divided when CmLT is not greater than 0.25", () => {
+  assert.equal(table811Kyx(true, 1, 0.25, 0.5), null);
+  assert.equal(table811Kyx(false, 1, 0.2, 0.5), null);
+  const reduced = 1 - (0.1 * 0.2 / 0.75) * 10;
+  const capped = table811Kyx(true, 0.2, 1, 10);
+  close(capped, Math.min(0.8, reduced), 1e-12, "low slenderness upper bound");
+  assert.ok(capped < 0.8);
+  close(table811Kyx(false, 2, 1, 0.5), 1 - (0.05 * 2 / 0.75) * 0.5, 1e-12, "elastic above 1");
+  close(table811Kyx(false, 0.5, 1, 0.5), 1 - (0.05 / 0.75) * 0.5, 1e-12, "elastic cap");
+});
+
+test("Table 8.11 kyx fails a class 1 I-section that Table 8.10 would pass at kyx = 0", () => {
+  const section = SECTIONS.find((item) => item.id === "UB:127x76x13");
+  const { lengthY, axial } = rolledIAtMinorSlenderness(section, 1);
+  const lengthX = 800;
+  const py = 355;
+  const x = section.h / section.tf;
+  const lambda = lengthX / section.iy;
+  const v = 1 / (1 + 0.05 * (lambda / x) ** 2) ** 0.25;
+  const pb = bendingStrength(py, 0.9 * v * lambda);
+  const mb = pb * section.Sx;
+  const Mx = 0.6 * mb / 1e6;
+  const result = design({
+    section, grade: "S355", axial, Mx, My: 0, lengthX, lengthY, restraint: "simple", psiX: 1, psiY: 1,
+  });
+  assert.equal(result.classification.classX, 1);
+  assert.equal(result.py, py);
+  const ltb = result.checks.find((item) => item.id === "ltb");
+  assert.equal(ltb.clause, "8.3.5.2");
+  assert.equal(ltb.status, "pass");
+  close(Mx / ltb.capacity, 0.6, 1e-9, "Mx/Mb");
+  const pcx = compressiveStrength(py, lengthX / section.ix, "a");
+  const rx = (axial * 1000) / (section.A * pcx);
+  const lamBarX = (lengthX / section.ix) / (Math.PI * Math.sqrt(E / py));
+  const kxx = Math.min(1 * (1 + (lamBarX - 0.2) * rx), 1 * (1 + 0.8 * rx));
+  const equationA = rx + kxx * 0.6;
+  assert.ok(equationA <= 1, `equation 8.82a is ${equationA}; kyx = 0 would pass`);
+  const kyx = 1 - (0.1 * 1 * 0.5) / (1 - 0.25);
+  const equationB = 0.5 + kyx * 0.6;
+  close(kyx, 0.9333333333333333, 1e-12, "Table 8.11 plastic kyx");
+  close(equationB, 1.06, 1e-12, "equation 8.82b");
+  const buckling = result.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(buckling.clause, "8.9.3");
+  assert.equal(buckling.status, "fail");
+  close(buckling.util, 1.06, 1e-4, "equation 8.82b governs");
+  assert.ok(buckling.util > 1);
+  assert.match(buckling.detail, /Table 8\.11/);
+  assert.doesNotMatch(buckling.detail, /Table 8\.10/);
+  assert.match(buckling.detail, /kyx = 0\.933/);
+});
+
+test("Table 8.11 plastic bounds and the low slenderness value", () => {
+  const section = SECTIONS.find((item) => item.id === "UB:127x76x13");
+  const lengthX = 800;
+  const py = 355;
+  function bucklingAt(lamBarY) {
+    const { lengthY, axial } = rolledIAtMinorSlenderness(section, lamBarY);
+    const result = design({
+      section, grade: "S355", axial, Mx: 10, My: 0, lengthX, lengthY, restraint: "simple", psiX: 1,
+    });
+    assert.equal(result.classification.classX, 1);
+    const buckling = result.checks.find((item) => item.id === "combine-buckling");
+    assert.equal(buckling.clause, "8.9.3");
+    assert.match(buckling.detail, /Table 8\.11/);
+    assert.match(buckling.detail, /plastic/);
+    return buckling.detail;
+  }
+  assert.match(bucklingAt(0.2), /kyx = 0\.800/);
+  assert.match(bucklingAt(2), /kyx = 0\.933/);
+});
+
+test("Table 8.11 elastic kyx keeps the upper bound when the minor-axis slenderness is below 1", () => {
+  const section = SECTIONS.find((item) => item.id === "UB:305x165x40");
+  const py = 355;
+  const lamBarY = 0.5;
+  const lambdaY = lamBarY * Math.PI * Math.sqrt(E / py);
+  const lengthY = lambdaY * section.iy;
+  const pcy = compressiveStrength(py, lambdaY, "b");
+  const axial = 0.5 * section.A * pcy / 1000;
+  const result = design({
+    section, grade: "S355", axial, Mx: 20, My: 0, lengthX: 4000, lengthY, restraint: "simple", psiX: 1,
+  });
+  assert.equal(result.classification.classX, 3);
+  const buckling = result.checks.find((item) => item.id === "combine-buckling");
+  assert.match(buckling.detail, /Table 8\.11/);
+  assert.match(buckling.detail, /elastic/);
+  assert.match(buckling.detail, /kyx = 0\.967/);
+  assert.doesNotMatch(buckling.detail, /kyx = 0\.000/);
+});
+
+test("Table 8.11 still supplies kyx when there is minor-axis moment, and an H-section is included", () => {
+  const section = SECTIONS.find((item) => item.id === "UB:127x76x13");
+  const { lengthY, axial } = rolledIAtMinorSlenderness(section, 1);
+  const withMinor = design({
+    section, grade: "S355", axial, Mx: 10, My: 2, lengthX: 800, lengthY, restraint: "simple", psiX: 1, psiY: 1,
+  });
+  const minor = withMinor.checks.find((item) => item.id === "combine-buckling");
+  assert.match(minor.detail, /Table 8\.11/);
+  assert.match(minor.detail, /kyx = 0\.933/);
+  const hSection = { ...section, shape: "H" };
+  const hResult = design({
+    section: hSection, grade: "S355", axial: 40, Mx: 8, My: 0, lengthX: 800, lengthY: 1500, restraint: "simple", psiX: 1,
+  });
+  const hBuckling = hResult.checks.find((item) => item.id === "combine-buckling");
+  assert.match(hBuckling.detail, /Table 8\.11/);
+  assert.doesNotMatch(hBuckling.detail, /kyx = 0\.000/);
+});
+
+test("a fully restrained I-section keeps the Table 8.10 uniaxial footnote", () => {
+  const section = SECTIONS.find((item) => item.id === "UB:127x76x13");
+  const result = design({
+    section, grade: "S355", axial: 40, Mx: 8, My: 0, lengthX: 3000, lengthY: 3000, restraint: "full", psiX: 1,
+  });
+  const buckling = result.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(buckling.clause, "8.9.3");
+  assert.match(buckling.detail, /Table 8\.10/);
+  assert.match(buckling.detail, /kyx = 0\.000/);
+  assert.notEqual(buckling.status, "incomplete");
+});
+
+test("Table 8.12 end-moment factor is only evaluated for ψ from -1 to 1", () => {
+  assert.equal(uniformMomentFactor(1), 1);
+  assert.equal(uniformMomentFactor(0), 0.6);
+  assert.notEqual(uniformMomentFactor(0), 0.95);
+  assert.equal(uniformMomentFactor(-1), 0.4);
+  assert.equal(uniformMomentFactor(-0.25), 0.5);
+  assert.equal(uniformMomentFactor(1.01), null);
+  assert.equal(uniformMomentFactor(-1.01), null);
+  const section = SECTIONS.find((item) => item.id === "UB:127x76x13");
+  const outside = design({
+    section, grade: "S355", axial: 40, Mx: 8, My: 0, lengthX: 3000, lengthY: 3000, restraint: "full", psiX: 1.5, psiY: 1,
+  });
+  const buckling = outside.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(buckling.status, "incomplete");
+  assert.equal(buckling.clause, "8.9.3");
+  assert.match(buckling.detail, /Table 8\.12/);
+  assert.match(buckling.detail, /-1 to 1/);
+  const minorOnly = design({
+    section, grade: "S355", axial: 40, Mx: 8, My: 0, lengthX: 3000, lengthY: 3000, restraint: "full", psiX: 1, psiY: 2,
+  });
+  assert.equal(minorOnly.checks.find((item) => item.id === "combine-buckling").status, "incomplete");
+  const inside = design({
+    section, grade: "S355", axial: 40, Mx: 8, My: 0, lengthX: 3000, lengthY: 3000, restraint: "full", psiX: -0.25, psiY: -1,
+  });
+  assert.notEqual(inside.checks.find((item) => item.id === "combine-buckling").status, "incomplete");
+  const sway = design({
+    section, grade: "S355", axial: 40, Mx: 8, My: 0, lengthX: 3000, lengthY: 3000, restraint: "full", sway: true, psiX: 3, psiY: -3,
+  });
+  const swayBuckling = sway.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(swayBuckling.clause, "8.9.3");
+  assert.notEqual(swayBuckling.status, "incomplete");
+  assert.match(swayBuckling.detail, /Table 8\.10/);
+  assert.match(swayBuckling.detail, /Cmx = 0\.90/);
+});
+
+function channelSection() {
+  return {
+    shape: "channel", h: 160, b: 90, tw: 10, tf: 12, r: 8,
+    bOut: 80, dWeb: 80,
+    A: 4000, Ix: 2e7, Iy: 2e6, ix: 70, iy: 22,
+    Zx: 250000, Zy: 40000, Sx: 280000, Sy: 60000, rv: 22,
+  };
+}
+
+test("sway on the clause 8.9.2 path does not use equation 8.83", () => {
+  const section = channelSection();
+  const common = {
+    section, grade: "S355", axial: 40, Mx: 8, My: 0, lengthX: 3000, lengthY: 3000,
+    restraint: "simple", psiX: 1, psiY: 1, shearCentre: true,
+  };
+  const steady = design(common);
+  const steadyBuckling = steady.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(steadyBuckling.clause, "8.9.2");
+  assert.notEqual(steadyBuckling.status, "incomplete");
+  assert.match(steadyBuckling.detail, /8\.83/);
+  const sway = design({ ...common, sway: true });
+  const swayBuckling = sway.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(swayBuckling.status, "incomplete");
+  assert.equal(swayBuckling.clause, "8.9.2");
+  assert.match(swayBuckling.detail, /8\.79/);
+  assert.match(swayBuckling.detail, /8\.82/);
+  assert.equal(swayBuckling.util, null);
+  const rolled = design({
+    section: SECTIONS.find((item) => item.id === "UB:127x76x13"),
+    grade: "S355", axial: 40, Mx: 8, lengthX: 3000, lengthY: 3000, restraint: "full", sway: true,
+  });
+  const rolledBuckling = rolled.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(rolledBuckling.clause, "8.9.3");
+  assert.notEqual(rolledBuckling.status, "incomplete");
+  assert.match(rolledBuckling.detail, /Cmx = 0\.90/);
+});
+
+function angleSection() {
+  return {
+    shape: "angle", h: 100, b: 100, t: 10, A: 1900, Zx: 25000, Sx: 45000, Sy: 45000, Zy: 25000,
+    Ix: 1.8e6, Iy: 1.8e6, ix: 30, iy: 30, rv: 19.5, bOut: 100, dWeb: 100,
+  };
+}
+
+test("clause 8.7.7 does not design an eccentrically connected strut as concentric", () => {
+  const angle = angleSection();
+  const unresolved = design({
+    section: angle, grade: "S275", axial: 40, lengthX: 1000, lengthY: 1000, restraint: "full",
+  });
+  const unresolvedCompression = unresolved.checks.find((item) => item.id === "compression");
+  assert.equal(unresolvedCompression.status, "incomplete");
+  assert.equal(unresolvedCompression.clause, "8.7.7");
+  assert.equal(unresolvedCompression.capacity, undefined);
+  assert.equal(unresolved.checks.find((item) => item.id === "combine-buckling"), undefined);
+  const concentric = design({
+    section: angle, grade: "S275", axial: 40, lengthX: 200, lengthY: 200, lengthV: 200, restraint: "full", concentric: true,
+  });
+  const compression = concentric.checks.find((item) => item.id === "compression");
+  assert.equal(compression.clause, "8.7.5");
+  assert.notEqual(compression.status, "incomplete");
+  const py = 275;
+  const eps = Math.sqrt(275 / py);
+  const lambda = 200 / 30;
+  const lambdaV = 200 / angle.rv;
+  const raw = Math.min(
+    compressiveStrength(py, lambda, "c"),
+    compressiveStrength(py, lambdaV, "c"),
+  );
+  const effX = Math.max(lambda, 0.5 * 85.8 * eps + 0.7 * lambda);
+  const effV = Math.max(lambdaV, 0.35 * 85.8 * eps + 0.7 * lambdaV);
+  const eff = Math.min(compressiveStrength(py, effX, "c"), compressiveStrength(py, effV, "c"));
+  close(compression.capacity, angle.A * raw / 1000, 1e-6, "raw slenderness");
+  assert.ok(eff < raw);
+  assert.ok(compression.capacity > angle.A * eff / 1000 + 1);
+  assert.doesNotMatch(compression.detail, /λeff|lambdaeff|8\.76/i);
+  const withMoment = design({
+    section: angle, grade: "S275", axial: 20, Mx: 1, lengthX: 1000, lengthY: 1000, lengthV: 1000, restraint: "simple", heel: "compression",
+  });
+  assert.equal(withMoment.checks.find((item) => item.id === "compression").clause, "8.7.5");
+  const truss = design({
+    section: angle, grade: "S275", axial: 10, lengthX: 1000, lengthY: 1000, lengthV: 800, restraint: "full", trussWeb: true,
+  });
+  const trussCompression = truss.checks.find((item) => item.id === "compression");
+  assert.equal(trussCompression.clause, "8.7.9");
+  assert.notEqual(trussCompression.status, "incomplete");
+  const lx = Math.max(1000 / 30, 0.5 * 85.8 * eps + 0.7 * (1000 / 30));
+  const lv = Math.max(800 / angle.rv, 0.35 * 85.8 * eps + 0.7 * (800 / angle.rv));
+  const pc = Math.min(compressiveStrength(py, lx, "c"), compressiveStrength(py, lv, "c"));
+  close(trussCompression.capacity, angle.A * pc / 1000, 1e-6, "clause 8.7.9 λeff");
+  const channel = channelSection();
+  const channelUnresolved = design({
+    section: channel, grade: "S355", axial: 40, lengthX: 3000, lengthY: 3000, restraint: "full",
+  });
+  assert.equal(channelUnresolved.checks.find((item) => item.id === "compression").clause, "8.7.7");
+  assert.equal(channelUnresolved.checks.find((item) => item.id === "compression").status, "incomplete");
+  const channelConcentric = design({
+    section: channel, grade: "S355", axial: 40, lengthX: 3000, lengthY: 3000, restraint: "full", concentric: true,
+  });
+  assert.equal(channelConcentric.checks.find((item) => item.id === "compression").clause, "8.7.5");
+  const tee = {
+    shape: "tee", h: 100, b: 100, tw: 10, tf: 10, bOut: 45,
+    A: 1900, Ix: 1.2e6, Iy: 8e5, ix: 25, iy: 20,
+    Zx: 20000, Zy: 12000, Sx: 30000, Sy: 18000,
+  };
+  const teeUnresolved = design({
+    section: tee, grade: "S275", axial: 20, lengthX: 1000, lengthY: 1000, restraint: "full",
+  });
+  assert.equal(teeUnresolved.checks.find((item) => item.id === "compression").status, "incomplete");
+  assert.equal(teeUnresolved.checks.find((item) => item.id === "compression").clause, "8.7.7");
+  const rolled = design({
+    section: SECTIONS.find((item) => item.id === "UB:127x76x13"),
+    grade: "S355", axial: 40, lengthX: 3000, lengthY: 3000, restraint: "full",
+  });
+  assert.equal(rolled.checks.find((item) => item.id === "compression").clause, "8.7.5");
+  const page = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const app = fs.readFileSync(new URL("./app.js", import.meta.url), "utf8");
+  assert.match(page, /The connection is concentric, so clause 8\.7\.7 does not apply/);
+  assert.match(app, /concentric/);
+});
+
+test("a cantilever uses CmLT = 1 in Table 8.11, and a closed section keeps kyx = 0", () => {
+  const section = SECTIONS.find((item) => item.id === "UB:127x76x13");
+  const cantilever = design({
+    section, grade: "S355", axial: 30, Mx: 5, lengthX: 1500, lengthY: 1500,
+    restraint: "cantilever", cantileverSupport: "a", cantileverTip: "1", psiX: -1,
+  });
+  const buckling = cantilever.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(buckling.clause, "8.9.3");
+  assert.match(buckling.detail, /Table 8\.11/);
+  assert.match(buckling.detail, /CmLT = 1\.00/);
+  const box = {
+    shape: "box", h: 150, b: 150, t: 10, A: 5600,
+    Ix: 1.8e7, Iy: 1.8e7, ix: 56, iy: 56,
+    Zx: 2.4e5, Zy: 2.4e5, Sx: 2.8e5, Sy: 2.8e5,
+  };
+  const closed = design({
+    section: box, grade: "S355", finish: "HF", axial: 100, Mx: 10, My: 0,
+    lengthX: 3000, lengthY: 3000, restraint: "full",
+  });
+  const closedBuckling = closed.checks.find((item) => item.id === "combine-buckling");
+  assert.equal(closedBuckling.clause, "8.9.3");
+  assert.match(closedBuckling.detail, /Table 8\.10/);
+  assert.match(closedBuckling.detail, /kyx = 0\.000/);
 });
