@@ -11,23 +11,30 @@ function property(symbol, value, unit, digits) {
 
 function properties(section) {
   if (!section) return [];
-  return [
-    property("Wt", section.mass, "kg/m", 2),
-    property("D", section.h, "mm", 1),
-    property("B", section.b, "mm", 1),
-    property("t", section.tw ?? section.t, "mm", 2),
-    property("T", section.tf, "mm", 2),
-    property("d", section.dWeb, "mm", 1),
-    property("A", section.A / 100, "cm²", 2),
-    property("Ix", section.Ix / 1e4, "cm⁴", 1),
-    property("Iy", section.Iy / 1e4, "cm⁴", 1),
-    property("rx", section.ix / 10, "cm", 2),
-    property("ry", section.iy / 10, "cm", 2),
-    property("Zx", section.Zx / 1e3, "cm³", 1),
-    property("Zy", section.Zy / 1e3, "cm³", 1),
-    property("Sx", section.Sx / 1e3, "cm³", 1),
-    property("Sy", section.Sy / 1e3, "cm³", 1),
-  ].filter(Boolean);
+  const column = (items) => items.filter(Boolean);
+  return column([
+    column([
+      property("Wt", section.mass, "kg/m", 2),
+      property("D", section.h, "mm", 1),
+      property("B", section.b, "mm", 1),
+      property("t", section.tw ?? section.t, "mm", 2),
+      property("T", section.tf, "mm", 2),
+      property("d", section.dWeb, "mm", 1),
+    ]),
+    column([
+      property("A", section.A / 100, "cm²", 2),
+      property("Ix", section.Ix / 1e4, "cm⁴", 1),
+      property("Iy", section.Iy / 1e4, "cm⁴", 1),
+      property("rx", section.ix / 10, "cm", 2),
+      property("ry", section.iy / 10, "cm", 2),
+    ]),
+    column([
+      property("Zx", section.Zx / 1e3, "cm³", 1),
+      property("Zy", section.Zy / 1e3, "cm³", 1),
+      property("Sx", section.Sx / 1e3, "cm³", 1),
+      property("Sy", section.Sy / 1e3, "cm³", 1),
+    ]),
+  ]).filter((items) => items.length);
 }
 
 function adopted(check) {
@@ -68,9 +75,48 @@ function resistanceCompare(check, symbol) {
   ];
 }
 
+function ratioIn(note, label) {
+  const match = new RegExp(`${label.replace("/", "\\/")} = ([0-9]+(?:\\.[0-9]+)?)`).exec(note || "");
+  return match ? Number(match[1]) : null;
+}
+
+function storedLimit(ratio, options) {
+  const usable = options.filter((item) => finite(item.value));
+  if (!usable.length || !finite(ratio)) return null;
+  const sorted = [...usable].sort((a, b) => a.value - b.value);
+  return sorted.find((item) => ratio <= item.value + 1e-4) || sorted[sorted.length - 1];
+}
+
+function limitComparison(symbol, ratio, axis, pairName, class2, class3) {
+  const chosen = storedLimit(ratio, [
+    { name: `β2${pairName}`, value: axis?.[class2] },
+    { name: `β3${pairName}`, value: axis?.[class3] },
+  ]);
+  if (!chosen) return null;
+  const op = ratio <= chosen.value + 1e-4 ? "≤" : ">";
+  return {
+    type: "rich",
+    label: symbol,
+    segments: [
+      { t: symbol, italic: true, blue: true },
+      ` = ${formatCalc(ratio, 2)} ${op} `,
+      { t: formatCalc(chosen.value, 2), blue: true },
+      ` (${chosen.name})`,
+    ],
+    cite: "Table 7.1",
+  };
+}
+
+function conclusionWithoutRatios(check, note) {
+  const detail = check.detail || check.label || "";
+  if (note && detail.endsWith(note)) return detail.slice(0, detail.length - note.length).trim();
+  return detail;
+}
+
 function buildClass(check, result) {
   const blocks = [];
   const classification = result.classification;
+  const note = classification?.note || "";
   if (finite(classification?.eps) && finite(result.py)) {
     blocks.push({
       type: "rich",
@@ -83,8 +129,23 @@ function buildClass(check, result) {
       cite: "Clause 7.2",
     });
   }
-  if (classification?.note) blocks.push({ type: "detail", text: classification.note });
-  blocks.push(...reason(check));
+  const axis = classification?.axes?.x;
+  const bOverT = ratioIn(note, "b/T");
+  const dOverT = ratioIn(note, "d/t");
+  const flange = axis ? limitComparison("b/T", bOverT, axis, "f", "beta2f", "beta3f") : null;
+  const web = axis ? limitComparison("d/t", dOverT, axis, "w", "beta2w", "beta3w") : null;
+  if (flange) blocks.push(flange);
+  if (web) blocks.push(web);
+  if (!flange && !web && note) blocks.push({ type: "detail", text: note });
+  const conclusion = conclusionWithoutRatios(check, note);
+  if (conclusion) {
+    blocks.push({
+      type: "paragraph",
+      text: conclusion,
+      cite: citeOf(check.clause),
+      status: statusWord(check),
+    });
+  }
   return blocks;
 }
 
@@ -246,15 +307,35 @@ function buildCompression(check, trace) {
   return blocks;
 }
 
-function sumLine(check, expression) {
-  const demand = Number(check.demand);
-  const limit = Number(check.capacity);
-  const op = demand <= limit + 1e-9 ? "≤" : ">";
-  return [
-    { type: "detail", text: check.detail },
-    ...(expression ? [{ type: "detail", text: expression }] : []),
-    { type: "compare", text: `${formatCalc(demand)} ${op} ${formatCalc(limit)}`, status: statusWord(check), cite: citeOf(check.clause) },
-  ];
+function formatTerm(value) {
+  if (!finite(value)) return "—";
+  const digits = Math.abs(value) >= 100 ? 1 : Math.abs(value) >= 10 ? 2 : 3;
+  return formatCalc(value, digits).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
+function fractionTerm(numer, denom, coeff = 1) {
+  if (!finite(numer) || Math.abs(numer) <= 1e-9) return { plain: "0" };
+  if (!finite(denom) || denom === 0) return { plain: "—" };
+  const term = { num: formatTerm(numer), den: formatTerm(denom) };
+  if (finite(coeff) && Math.abs(coeff - 1) > 1e-3) term.coeff = formatTerm(coeff);
+  return term;
+}
+
+function interactionRow(check, terms, value, withStatus = true) {
+  const row = {
+    type: "terms",
+    terms,
+    equals: formatCalc(value),
+    cite: citeOf(check.clause),
+  };
+  if (withStatus) {
+    const demand = Number(check.demand);
+    const limit = Number(check.capacity);
+    const op = demand <= limit + 1e-9 ? "≤" : ">";
+    row.compare = `${formatCalc(demand)} ${op} ${formatCalc(limit)}`;
+    row.status = statusWord(check);
+  }
+  return row;
 }
 
 function buildCombine(check, trace) {
@@ -262,38 +343,86 @@ function buildCombine(check, trace) {
   if (check.id === "combine-section" && trace?.crossSection) {
     const row = trace.crossSection;
     const axial = row.area * row.pyAxial;
-    const terms = [
-      axial ? row.axialN / axial : 0,
-      row.mcxCap ? row.mxNmm / row.mcxCap : 0,
-      row.mcyCap ? row.myNmm / row.mcyCap : 0,
+    return [
+      { type: "detail", text: "Fc / (Ag py) + Mx / Mcx + My / Mcy." },
+      interactionRow(check, [
+        fractionTerm(row.axialN / 1000, axial / 1000),
+        fractionTerm(row.mxNmm / 1e6, finite(row.mcxCap) ? row.mcxCap / 1e6 : null),
+        fractionTerm(row.myNmm / 1e6, finite(row.mcyCap) ? row.mcyCap / 1e6 : null),
+      ], row.cross),
     ];
-    return sumLine(check, `Fc / (Ag py) + Mx / Mcx + My / Mcy = ${terms.map((term) => formatCalc(term)).join(" + ")} = ${formatCalc(row.cross)}`);
   }
   if (check.id === "combine-tension" && trace?.tensionCombine) {
     const row = trace.tensionCombine;
-    const terms = [
-      row.pt ? row.ft / row.pt : 0,
-      row.mcxCap ? row.mxNmm / row.mcxCap : 0,
-      row.mcyCap ? row.myNmm / row.mcyCap : 0,
+    return [
+      { type: "detail", text: "Ft / Pt + Mx / Mcx + My / Mcy." },
+      interactionRow(check, [
+        fractionTerm(row.ft / 1000, finite(row.pt) ? row.pt / 1000 : null),
+        fractionTerm(row.mxNmm / 1e6, finite(row.mcxCap) ? row.mcxCap / 1e6 : null),
+        fractionTerm(row.myNmm / 1e6, finite(row.mcyCap) ? row.mcyCap / 1e6 : null),
+      ], row.util),
     ];
-    return sumLine(check, `Ft / Pt + Mx / Mcx + My / Mcy = ${terms.map((term) => formatCalc(term)).join(" + ")} = ${formatCalc(row.util)}`);
   }
-  return sumLine(check);
+  return reason(check);
+}
+
+function bucklingRows(check, buckling) {
+  if (buckling?.clause === "8.9.3") {
+    const mx = buckling.mxNmm / 1e6;
+    const my = buckling.myNmm / 1e6;
+    const mb = finite(buckling.mbUse) ? buckling.mbUse / 1e6 : null;
+    const mcy = finite(buckling.mcyUse) ? buckling.mcyUse / 1e6 : null;
+    return [
+      { type: "detail", text: "Fc / Pcx + kxx Mx / Mb + kxy My / Mcy." },
+      interactionRow(check, [
+        fractionTerm(buckling.axialN / 1000, finite(buckling.pcxResistance) ? buckling.pcxResistance / 1000 : null),
+        fractionTerm(mx, mb, buckling.kxx),
+        fractionTerm(my, mcy, buckling.kxy),
+      ], buckling.one, false),
+      { type: "detail", text: "Fc / Pcy + kyx Mx / Mb + kyy My / Mcy." },
+      interactionRow(check, [
+        fractionTerm(buckling.axialN / 1000, finite(buckling.pcyResistance) ? buckling.pcyResistance / 1000 : null),
+        fractionTerm(mx, mb, buckling.kyx),
+        fractionTerm(my, mcy, buckling.kyy),
+      ], buckling.two, true),
+    ];
+  }
+  if (buckling?.clause === "8.9.2") {
+    const second = finite(buckling.mb) && buckling.second > 0;
+    const rows = [
+      { type: "detail", text: "Fc / Pc + mx Mx / (py Zx) + my My / (py Zy). Equation 8.82 is not evaluated on this path." },
+      interactionRow(check, [
+        fractionTerm(buckling.axialN / 1000, finite(buckling.pcMin) ? buckling.pcMin / 1000 : null),
+        fractionTerm(buckling.mxUse / 1e6, finite(buckling.elasticX) ? buckling.elasticX / 1e6 : null, buckling.mxFactor),
+        fractionTerm(buckling.myUse / 1e6, finite(buckling.elasticY) ? buckling.elasticY / 1e6 : null, buckling.myFactor),
+      ], buckling.first, !second),
+    ];
+    if (second) {
+      rows.push({ type: "detail", text: "Fc / Pc + mLT Mx / Mb + my My / (py Zy)." });
+      rows.push(interactionRow(check, [
+        fractionTerm(buckling.axialN / 1000, finite(buckling.pcMin) ? buckling.pcMin / 1000 : null),
+        fractionTerm(buckling.mxUse / 1e6, buckling.mb / 1e6, buckling.mlt),
+        fractionTerm(buckling.myUse / 1e6, finite(buckling.elasticY) ? buckling.elasticY / 1e6 : null, buckling.myFactor),
+      ], buckling.second, true));
+    }
+    return rows;
+  }
+  return [];
 }
 
 function buildBuckling(check, trace) {
   if (!adopted(check)) return reason(check);
-  const blocks = [{ type: "detail", text: check.detail }];
   const buckling = trace?.buckling;
-  if (buckling?.clause === "8.9.3") {
-    blocks.push({ type: "detail", text: `Equation 8.9.3, first = ${formatCalc(buckling.one)}, second = ${formatCalc(buckling.two)}.` });
-  } else if (buckling?.clause === "8.9.2") {
-    blocks.push({ type: "detail", text: `Equations 8.80 and 8.81: ${formatCalc(buckling.first)} and ${formatCalc(buckling.second)}.` });
+  const rows = bucklingRows(check, buckling);
+  if (rows.length) {
+    return [{ type: "detail", text: check.detail }, ...rows];
   }
   const demand = Number(check.demand);
   const op = demand <= Number(check.capacity) + 1e-9 ? "≤" : ">";
-  blocks.push({ type: "compare", text: `${formatCalc(demand)} ${op} ${formatCalc(check.capacity)}`, status: statusWord(check), cite: citeOf(check.clause) });
-  return blocks;
+  return [
+    { type: "detail", text: check.detail },
+    { type: "compare", text: `${formatCalc(demand)} ${op} ${formatCalc(check.capacity)}`, status: statusWord(check), cite: citeOf(check.clause) },
+  ];
 }
 
 function buildDeflection(check) {
@@ -344,7 +473,7 @@ export function buildSteelSheet(result, memberMark, { section, input } = {}) {
     { type: "field", label: "Steel grade", value: grade, cite: "Table 3.2" },
     finite(safe.py) ? { type: "equation", lhs: "py", rhs: formatCalc(safe.py, 0), unit: "N/mm²", cite: "Table 3.2" } : null,
     finite(safe.thickness) ? { type: "field", label: "Governing thickness", value: `${formatCalc(safe.thickness, 1)} mm`, cite: "Table 3.2" } : null,
-    { type: "props", items: properties(section), diagram: section ? { shape: section.shape } : null },
+    { type: "props", columns: properties(section), diagram: section ? { shape: section.shape } : null },
     { type: "field", label: "Result", value: overallWord(safe) },
   ];
   const loads = [

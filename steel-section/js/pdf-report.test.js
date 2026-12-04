@@ -27,6 +27,27 @@ test("steel PDF matches a passing UB design, including shear capacity", async ()
   assert.match(text, /Clause 8\.2\.1/);
 });
 
+test("steel classification keeps the class number intact and stacks the interaction", async () => {
+  const section = SECTIONS.find((item) => item.id === "UB:305x165x40");
+  const input = {
+    section, grade: "S355", Mx: 13.64, My: 4.29, Vx: 17.22, axial: 3.18,
+    lengthX: 510, lengthY: 510, restraint: "full",
+  };
+  const result = design(input);
+  const text = (await sheetText(result, input, "2 (OutputCase =ULS)")).replace(/\u00a0/g, " ");
+  const clause = result.checks.find((check) => check.id === "class");
+  assert.match(clause.detail, /is class \d/);
+  assert.match(text, /is class \d/);
+  assert.doesNotMatch(text, /is class\s+O\.K\./);
+  assert.doesNotMatch(text, /is class\nO\.K\./);
+  assert.doesNotMatch(text, /is class\n\d/);
+  const combined = result.checks.find((check) => check.id === "combine-section");
+  assert.equal(combined.status, "pass");
+  assert.ok(text.includes(formatCalc(combined.demand)));
+  assert.match(text, /b\/T/);
+  assert.match(text, /β2f|β3f/);
+});
+
 test("steel PDF keeps an incomplete lateral-torsional check incomplete", async () => {
   const section = SECTIONS.find((item) => item.id === "UB:305x165x40");
   const input = { section, grade: "S355", restraint: "full" };

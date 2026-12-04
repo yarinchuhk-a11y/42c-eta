@@ -49,3 +49,21 @@ test("the sheet header matches the Kewisk layout text", async () => {
   assert.match(text, /Clause 8\.2\.1/);
   assert.match(text, /Member mark: B1|Member mark/);
 });
+
+test("a long classification paragraph does not put O.K. inside the class number", async () => {
+  const sentence = "Class 3 for the forces entered. Major-axis bending is class 1. Minor-axis bending is class 1. Axial compression is class 3. b/T = 7.79, d/t = 44.20, ε = 0.880";
+  const text = (await pdfText({
+    title: "Design for section class",
+    sections: [{
+      heading: "Section class",
+      blocks: [{ type: "paragraph", text: sentence, status: "O.K.", cite: "Clause 7.2" }],
+    }],
+  })).replace(/\u00a0/g, " ");
+  assert.match(text, /Axial compression is class 3/);
+  assert.doesNotMatch(text, /is class\s+O\.K\./);
+  assert.doesNotMatch(text, /is class\nO\.K\./);
+  assert.doesNotMatch(text, /is class\n3/);
+  const axial = text.indexOf("Axial compression is class 3");
+  const verdict = text.indexOf("O.K.", axial);
+  assert.ok(axial >= 0 && verdict > axial);
+});

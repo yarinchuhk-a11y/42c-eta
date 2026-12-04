@@ -286,20 +286,74 @@ class Writer {
 
   drawParagraph(block) {
     const status = clean(block.status || "");
-    const statusWidth = status ? this.fonts.italic.widthOfTextAtSize(status, 8) + 10 : 0;
-    const width = BODY_R - LEFT - statusWidth;
-    const lines = wrap(this.fonts.regular, block.text || "", 8, Math.max(120, width));
+    const source = String(block.text || "").replace(/(class) (\d+)/gi, "$1\u00A0$2");
+    const lines = wrap(this.fonts.regular, source, 8, Math.max(120, BODY_R - LEFT));
+    const statusWidth = status ? this.fonts.italic.widthOfTextAtSize(status, 8) : 0;
     lines.forEach((line, index) => {
       this.ensure(12);
       this.text(line, LEFT, this.y, this.fonts.regular, 8, BLACK);
-      if (index === 0) {
-        if (status) this.text(status, BODY_R - statusWidth + 8, this.y, this.fonts.italic, 8, BLUE);
-        this.cite(block.cite, this.y);
+      if (index === 0) this.cite(block.cite, this.y);
+      const last = index === lines.length - 1;
+      if (last && status) {
+        const used = this.fonts.regular.widthOfTextAtSize(line, 8);
+        const statusX = BODY_R - statusWidth;
+        if (LEFT + used + 10 <= statusX) {
+          this.text(status, statusX, this.y, this.fonts.italic, 8, BLUE);
+        } else {
+          this.y -= 12;
+          this.ensure(12);
+          this.text(status, BODY_R - statusWidth, this.y, this.fonts.italic, 8, BLUE);
+        }
       }
       this.y -= 11;
     });
-    if (!lines.length) this.y -= 11;
+    if (!lines.length) {
+      if (status) this.text(status, BODY_R - statusWidth, this.y, this.fonts.italic, 8, BLUE);
+      this.y -= 11;
+    }
     this.y -= 2;
+  }
+
+  drawTerms(block) {
+    const size = 8;
+    const lineHeight = 16;
+    this.ensure(lineHeight);
+    let x = LEFT;
+    let baseline = this.y - 3;
+    const gap = () => {
+      if (x > BODY_R - 8) {
+        this.y -= lineHeight;
+        this.ensure(lineHeight);
+        baseline = this.y - 3;
+        x = LEFT;
+      }
+    };
+    (block.terms || []).forEach((term, index) => {
+      if (index > 0) {
+        gap();
+        x += this.text(" + ", x, baseline, this.fonts.regular, size, BLACK);
+      }
+      if (term.plain != null) {
+        gap();
+        x += this.text(term.plain, x, baseline, this.fonts.regular, size, BLUE);
+        return;
+      }
+      if (term.coeff) {
+        gap();
+        x += this.text(`${term.coeff} `, x, baseline, this.fonts.regular, size, BLACK);
+      }
+      gap();
+      x += this.fraction(x, baseline, size, term.num, term.den, BLUE);
+    });
+    if (block.equals != null) {
+      gap();
+      x += this.text(` = ${block.equals}`, x, baseline, this.fonts.regular, size, BLUE);
+    }
+    this.cite(block.cite, baseline);
+    this.y -= lineHeight;
+    if (block.status) {
+      this.drawCompare({ text: block.compare || "", status: block.status });
+    }
   }
 
   drawCompare(block) {
@@ -392,28 +446,44 @@ class Writer {
   }
 
   drawProps(block) {
-    const items = block.items || [];
+    const columns = block.columns && block.columns.length
+      ? block.columns
+      : this.propertyColumns(block.items || [], Boolean(block.diagram));
     const diagram = Boolean(block.diagram);
-    const cols = !diagram && items.length > 6 ? 3 : 2;
-    const right = diagram ? RIGHT - 108 : RIGHT;
-    const colW = (right - LEFT) / cols;
-    const rows = Math.max(1, Math.ceil(items.length / cols));
-    const height = Math.max(rows * 11, diagram ? 78 : 11) + 2;
+    const diagramW = diagram ? 108 : 0;
+    const avail = RIGHT - LEFT - diagramW;
+    const colW = columns.length ? avail / columns.length : avail;
+    const rows = Math.max(1, ...columns.map((column) => column.length));
+    const rowH = 11;
+    const height = Math.max(rows * rowH, diagram ? 76 : rowH) + 2;
     this.ensure(height);
     const top = this.y;
-    if (diagram) this.drawDiagram(RIGHT, top + 4, block.diagram);
-    items.forEach((item, index) => {
-      const x = LEFT + (index % cols) * colW;
-      const y = top - Math.floor(index / cols) * 11;
-      const symbol = clean(item.symbol);
-      const symbolWidth = this.fonts.italic.widthOfTextAtSize(symbol, 7.5);
-      const slot = 26;
-      this.text(symbol, x + Math.max(0, slot - symbolWidth), y, this.fonts.italic, 7.5, BLUE);
-      const equals = this.text("= ", x + slot, y, this.fonts.regular, 7.5, BLACK);
-      const valueWidth = this.text(item.value, x + slot + equals, y, this.fonts.regular, 7.5, BLUE);
-      if (item.unit) this.text(` ${item.unit}`, x + slot + equals + valueWidth, y, this.fonts.regular, 7.5, BLACK);
+    if (diagram) this.drawDiagram(RIGHT, top + 2, block.diagram);
+    columns.forEach((column, col) => {
+      column.forEach((item, row) => {
+        const x = LEFT + col * colW;
+        const y = top - row * rowH;
+        const symbol = clean(item.symbol);
+        const symbolWidth = this.fonts.italic.widthOfTextAtSize(symbol, 7);
+        const slot = Math.min(28, colW * 0.28);
+        this.text(symbol, x + Math.max(0, slot - symbolWidth), y, this.fonts.italic, 7, BLUE);
+        const equals = this.text("= ", x + slot, y, this.fonts.regular, 7, BLACK);
+        const valueWidth = this.text(item.value, x + slot + equals, y, this.fonts.regular, 7, BLUE);
+        if (item.unit) this.text(` ${item.unit}`, x + slot + equals + valueWidth, y, this.fonts.regular, 7, BLACK);
+      });
     });
     this.y = top - height;
+  }
+
+  propertyColumns(items, diagram) {
+    if (!items.length) return [];
+    const cols = diagram ? 3 : (items.length > 6 ? 3 : 2);
+    const rows = Math.ceil(items.length / cols);
+    const columns = Array.from({ length: cols }, () => []);
+    items.forEach((item, index) => {
+      columns[Math.floor(index / rows)].push(item);
+    });
+    return columns.filter((column) => column.length);
   }
 
   drawBlock(block) {
@@ -425,6 +495,7 @@ class Writer {
     else if (block.type === "note") this.drawNote(block);
     else if (block.type === "paragraph") this.drawParagraph(block);
     else if (block.type === "compare") this.drawCompare(block);
+    else if (block.type === "terms") this.drawTerms(block);
     else if (block.type === "props") this.drawProps(block);
     else if (block.type === "blank") this.y -= 6;
   }
