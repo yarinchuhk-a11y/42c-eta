@@ -1,0 +1,22 @@
+Kewisk Sans is a subset of Liberation Sans, kept under the SIL Open Font
+License 1.1 (see OFL-1.1.txt).
+
+  Digitized data copyright (c) 2010 Google Corporation
+  with Reserved Font Arimo, Tinos and Cousine.
+  Copyright (c) 2012 Red Hat, Inc.
+  with Reserved Font Name Liberation.
+
+The subset is renamed Kewisk Sans. The reserved names Arimo, Tinos, Cousine
+and Liberation are not used. Regular, bold and italic are included.
+
+Kewisk Song is a subset of Noto Serif TC (SIL Open Font License 1.1),
+containing only the characters 嘉藝工程及顧問有限公司.
+
+  Copyright 2014-2024 Adobe (http://www.adobe.com/), with Reserved Font
+  Name Source.
+
+The subset is renamed Kewisk Song. The reserved name Source is not used.
+The outlines are the weight-400 traditional-Chinese face.
+
+These files may be embedded in the calculation PDF. The licence does not
+apply to a document created with the fonts.

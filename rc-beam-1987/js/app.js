@@ -1,4 +1,5 @@
 import { designBeam } from "./cop1987.js";
+import { bindPdfDownload } from "./pdf-button.js";
 import { createFieldBook, keepFormDraft } from "../../rc-beam/js/field-edit.js";
 
 const form = document.querySelector("#beam-form");
@@ -19,6 +20,7 @@ const linkSpacing = document.querySelector("#prov-link-spacing");
 const linkLegs = document.querySelector("#prov-link-legs");
 
 let userProvided = false;
+let latestResult = null;
 const fields = createFieldBook();
 const providedInputs = [tensionSize, tensionCount, compressionSize, compressionCount, linkSize, linkSpacing, linkLegs];
 
@@ -72,6 +74,9 @@ function render() {
   const numeric = readForm();
   if (userProvided) numeric.provided = readProvided();
   const result = designBeam(numeric);
+  latestResult = result.input?.error
+    ? { ...result, status: "Incomplete", checks: (result.checks || []).map((check) => ({ ...check, status: "incomplete" })) }
+    : result;
   summary.innerHTML = renderSummary(result);
   detail.innerHTML = renderDetail(result);
   updatePanel(result);
@@ -197,5 +202,9 @@ providedReset.addEventListener("click", () => {
   userProvided = false;
   fields.releaseAll(providedInputs);
   render();
+});
+bindPdfDownload(async (mark) => {
+  const { buildBeamSheet } = await import("./pdf-report.js");
+  return buildBeamSheet(latestResult, mark);
 });
 render();

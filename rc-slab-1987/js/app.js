@@ -1,4 +1,5 @@
 import { designSlab } from "./slab1987.js";
+import { bindPdfDownload } from "./pdf-button.js";
 import { createFieldBook, keepFormDraft } from "../../rc-beam/js/field-edit.js";
 
 const form = document.querySelector("#slab-form");
@@ -12,6 +13,7 @@ const sizeInput = document.querySelector("#prov-size");
 const spacingInput = document.querySelector("#prov-spacing");
 const fields = createFieldBook();
 let userProvided = false;
+let latestResult = null;
 
 function readForm() {
   const data = new FormData(form);
@@ -79,6 +81,9 @@ function render() {
     input.provided = { diameter, spacing };
   }
   const result = designSlab(input);
+  latestResult = result.input?.error
+    ? { ...result, status: "Incomplete", checks: (result.checks || []).map((check) => ({ ...check, status: "incomplete" })) }
+    : result;
   const outcome = summarise(result);
   const longNegative = (result.actions || []).find((action) => action.direction === "long" && action.sign === "negative" && !action.governing);
   const extra = longNegative
@@ -160,5 +165,9 @@ document.querySelector("#provided-reset").addEventListener("click", () => {
   userProvided = false;
   fields.releaseAll([sizeInput, spacingInput]);
   render();
+});
+bindPdfDownload(async (mark) => {
+  const { buildSlabSheet } = await import("./pdf-report.js");
+  return buildSlabSheet(latestResult, mark);
 });
 render();

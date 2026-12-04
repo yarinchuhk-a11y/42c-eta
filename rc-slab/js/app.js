@@ -1,4 +1,5 @@
 import { designSlab } from "./slab2013.js";
+import { bindPdfDownload } from "./pdf-button.js";
 import { createFieldBook, keepFormDraft } from "../../rc-beam/js/field-edit.js";
 
 const form = document.querySelector("#slab-form");
@@ -24,6 +25,7 @@ const barGroups = [
 }));
 
 let userProvided = false;
+let latestResult = null;
 const fields = createFieldBook();
 
 function assignField(input, value) {
@@ -98,11 +100,20 @@ function render() {
       summary.innerHTML = `<div class="alert">Enter the thickness, cover, span, bar, aggregate, materials, live load and finishing load. Service load, βb and the concentrated load may be left blank.</div>`;
       detail.innerHTML = "";
       panel.hidden = true;
+      latestResult = {
+        ok: false,
+        status: "Incomplete",
+        input: raw,
+        checks: [{ status: "incomplete", clause: "Input", detail: "Enter the thickness, spans, materials and loads before the calculation can be written." }],
+        steps: [],
+        notes: [],
+      };
       return;
     }
   }
   if (userProvided) raw.provided = readProvidedFields();
   const result = designSlab(raw);
+  latestResult = result;
   const parts = renderResult(result);
   summary.innerHTML = parts.summary;
   detail.innerHTML = parts.detail;
@@ -278,5 +289,9 @@ providedReset.addEventListener("click", () => {
   userProvided = false;
   fields.releaseAll(barGroups.flatMap((group) => [group.size, group.spacing]));
   render();
+});
+bindPdfDownload(async (mark) => {
+  const { buildSlabSheet } = await import("./pdf-report.js");
+  return buildSlabSheet(latestResult, mark);
 });
 render();
