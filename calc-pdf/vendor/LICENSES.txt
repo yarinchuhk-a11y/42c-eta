@@ -1,0 +1,3 @@
+pdf-lib-fontkit.js bundles pdf-lib 1.17.1, @pdf-lib/fontkit 1.1.1 and their
+MIT-licensed dependency pako. pdf-lib's MIT licence is in LICENSE-pdf-lib.md.
+The bundle is loaded only when a calculation PDF is downloaded.

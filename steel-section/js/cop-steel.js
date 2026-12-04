@@ -149,28 +149,36 @@ export function table811Kyx(plastic, lamBarY, cmLT, fcOverPcy) {
   return Math.min(reduced, upper);
 }
 
-function perry(py, lambda, eta) {
-  if (!(lambda > 0)) return py;
+function perryParts(py, lambda, eta) {
+  if (!(lambda > 0)) return { pc: py, pE: null, phi: null, eta, lambda };
   const pE = (Math.PI ** 2 * E) / lambda ** 2;
   const phi = (py + (eta + 1) * pE) / 2;
   const root = Math.sqrt(Math.max(0, phi * phi - pE * py));
-  return Math.min(py, (pE * py) / (phi + root));
+  return { pc: Math.min(py, (pE * py) / (phi + root)), pE, phi, eta, lambda };
 }
 
-/** Appendix 8.4. Curve is a0, a, b, c or d. */
-export function compressiveStrength(py, lambda, curve) {
+function perry(py, lambda, eta) {
+  return perryParts(py, lambda, eta).pc;
+}
+
+/** Appendix 8.4. Curve is a0, a, b, c or d. The numeric result is unchanged. */
+export function compressiveStrengthDetail(py, lambda, curve) {
   const alpha = ROBERTSON[curve];
   if (alpha == null) throw new Error(`Unknown strut curve ${curve}`);
   const lambda0 = 0.2 * Math.PI * Math.sqrt(E / py);
   const eta = Math.max(0, alpha * (lambda - lambda0) / 1000);
-  return perry(py, lambda, eta);
+  return { curve, alpha, lambda0, ...perryParts(py, lambda, eta) };
+}
+
+export function compressiveStrength(py, lambda, curve) {
+  return compressiveStrengthDetail(py, lambda, curve).pc;
 }
 
 /**
  * Appendix 8.1. Rolled sections use A8.5. Welded sections use A8.6 to A8.9.
  * αLT = 7.0 and λL0 = 0.4 π √(E/py).
  */
-export function bendingStrength(py, lambdaLT, { welded = false } = {}) {
+export function bendingStrengthDetail(py, lambdaLT, { welded = false } = {}) {
   const lambda0 = 0.4 * Math.PI * Math.sqrt(E / py);
   const alpha = 7;
   let eta = 0;
@@ -185,7 +193,12 @@ export function bendingStrength(py, lambdaLT, { welded = false } = {}) {
   } else {
     eta = alpha * (lambdaLT - lambda0) / 1000;
   }
-  return perry(py, lambdaLT, eta);
+  const parts = perryParts(py, lambdaLT, eta);
+  return { pb: parts.pc, lambdaLT, lambda0, alpha, eta, pE: parts.pE, phi: parts.phi, welded };
+}
+
+export function bendingStrength(py, lambdaLT, options) {
+  return bendingStrengthDetail(py, lambdaLT, options).pb;
 }
 
 function elementClass(ratio, c1, c2, c3) {
@@ -567,10 +580,18 @@ export function curveFor(section, axis, grade, finish = "HF") {
 
 export function compressiveStrengthForSection(section, py, lambda, axis, grade, finish) {
   const choice = curveFor(section, axis, grade, finish);
-  if (!choice.blend) return { pc: compressiveStrength(py, lambda, choice.curve), ...choice };
-  const low = compressiveStrength(py, lambda, choice.blend.thin);
-  const high = compressiveStrength(py, lambda, choice.blend.heavy);
-  return { pc: 0.5 * (low + high), ...choice, note: `${choice.note}; flange between 40 mm and 50 mm, pc averaged` };
+  if (!choice.blend) {
+    const parts = compressiveStrengthDetail(py, lambda, choice.curve);
+    return { pc: parts.pc, ...choice, parts };
+  }
+  const low = compressiveStrengthDetail(py, lambda, choice.blend.thin);
+  const high = compressiveStrengthDetail(py, lambda, choice.blend.heavy);
+  return {
+    pc: 0.5 * (low.pc + high.pc),
+    ...choice,
+    parts: { blended: true, low, high },
+    note: `${choice.note}; flange between 40 mm and 50 mm, pc averaged`,
+  };
 }
 
 function lateralSlenderness(section, le, py, betaW) {
@@ -675,6 +696,7 @@ export function design(input) {
   const strength = designStrength(grade, thickness);
   const factors = materialFactors(grade);
   const checks = [];
+  const trace = {};
   const axial = Number(input.axial) || 0;
   const mx = Math.abs(Number(input.Mx) || 0);
   const my = Math.abs(Number(input.My) || 0);
@@ -691,7 +713,7 @@ export function design(input) {
       id: "py", label: "Design strength", clause: "3.1.2", status: "incomplete", util: null,
       detail: strength.reason,
     });
-    return { status: "Incomplete", py: null, checks, sectionClass: null, factors };
+    return { status: "Incomplete", py: null, checks, sectionClass: null, factors, trace };
   }
   const py = strength.py;
   const highStrength = grade === "S550" || grade === "S690";
@@ -730,6 +752,7 @@ export function design(input) {
   const vcMinor = shearCapacity(py, shear.minor);
   const webSlender = (section.shape === "I" || section.shape === "H" || section.shape === "channel" || section.shape === "tee")
     && section.dWeb / (section.tw || section.t) > 70 * classification.eps;
+  trace.shear = { major: shear.major, minor: shear.minor, vcMajor, vcMinor, webSlender };
   if (!hasDemand) {
     checks.push(na("shear-x", "Shear parallel to the web", "8.2.1", "No design shear has been entered."));
     checks.push(na("shear-y", "Shear parallel to the flanges", "8.2.1", "No design shear has been entered."));
@@ -908,11 +931,24 @@ export function design(input) {
         leLT = lengthResult.le;
         const betaW = classForX <= 2 ? 1 : Math.min(1, seffX / section.Sx);
         const lateral = lateralSlenderness(section, lengthResult.le, py, betaW);
-        const pb = bendingStrength(py, lateral.lambdaLT, { welded: false });
-        const capacity = classForX <= 2 ? pb * section.Sx : pb * Math.max(section.Zx, Math.min(section.Sx, seffX));
+        const pbDetail = bendingStrengthDetail(py, lateral.lambdaLT, { welded: false });
+        const pb = pbDetail.pb;
+        const modulus = classForX <= 2 ? section.Sx : Math.max(section.Zx, Math.min(section.Sx, seffX));
+        const capacity = pb * modulus;
         mb = capacity;
         ltbStatus = "checked";
         const demand = mlt * mx;
+        trace.ltb = {
+          le: lengthResult.le,
+          clause: lengthResult.clause,
+          betaW,
+          ...lateral,
+          pb: pbDetail,
+          mb: capacity,
+          modulus,
+          mlt,
+          demand,
+        };
         const channelNote = section.shape === "channel" ? " Loads and restraints are confirmed at the shear centre." : "";
         checks.push(result("ltb", "Buckling resistance moment", "8.3.5.2", demand, capacity / 1e6, "kNm",
           `LE = ${lengthResult.le.toFixed(0)} mm from clause ${lengthResult.clause}. λLT = ${lateral.lambdaLT.toFixed(1)} with u = 0.9 and x = D/T. pb = ${pb.toFixed(1)} N/mm² from py = ${py.toFixed(0)}. mLT = ${mlt.toFixed(2)}.${channelNote}`));
@@ -959,10 +995,12 @@ export function design(input) {
       if (eccentric && canReduce) {
         const factor = connection === "bolted" ? 0.5 : 0.3;
         tensionCapacity = py * Math.max(0, ae - factor * a2);
+        trace.tension = { ae, a1, a2, factor, capacity: tensionCapacity, py };
         checks.push(result("tension", "Tension capacity", connection === "bolted" ? "8.67" : "8.68", -axial, tensionCapacity / 1000, "kN",
           `${holeNote} Eccentric ${connection} connection, a2 = ${a2.toFixed(0)} mm².`));
       } else {
         tensionCapacity = py * ae;
+        trace.tension = { ae, a1, a2, factor: 0, capacity: tensionCapacity, py };
         checks.push(result("tension", "Tension capacity", "8.66", -axial, tensionCapacity / 1000, "kN", holeNote));
       }
     }
@@ -1047,6 +1085,7 @@ export function design(input) {
         const resistance = (classification.classN === 4 ? section.A : section.A) * pcGov;
         pcxResistance = section.A * pcx;
         pcyResistance = section.A * pcy;
+        trace.compression = { lambdaX, lambdaY, lambdaV, pyC, x: cx, y: cy, pcGov, resistance, area: section.A };
         checks.push(result("compression", "Compression resistance", "8.7.5", axial, resistance / 1000, "kN",
           `λx = ${lambdaX.toFixed(1)}, pcx = ${pcx.toFixed(1)} (${cx.note}). λy = ${lambdaY.toFixed(1)}, pcy = ${pcy.toFixed(1)} (${cy.note}). py used = ${pyC.toFixed(1)} N/mm².`));
         const slenderLimit = 200;
@@ -1064,6 +1103,7 @@ export function design(input) {
   const mcyCap = mcy.capacity == null ? null : mcy.capacity * 1e6;
   if (axial < 0 && tensionCapacity && mcx.status !== "incomplete" && mcy.status !== "incomplete") {
     const util = (-axialN) / tensionCapacity + (mcxCap ? mxNmm / mcxCap : 0) + (mcyCap ? myNmm / mcyCap : 0);
+    trace.tensionCombine = { ft: -axialN, pt: tensionCapacity, mxNmm, mcxCap, myNmm, mcyCap, util };
     checks.push({
       id: "combine-tension", label: "Tension with moments", clause: "8.77",
       status: util <= 1 ? "pass" : "fail", util, demand: util, capacity: 1, unit: "",
@@ -1075,6 +1115,7 @@ export function design(input) {
     const pyAxial = classification.classN === 4 ? pyr : py;
     const area = section.A;
     const cross = axialN / (area * pyAxial) + (mcxCap ? mxNmm / mcxCap : 0) + (mcyCap ? myNmm / mcyCap : 0);
+    trace.crossSection = { axialN, area, pyAxial, mxNmm, mcxCap, myNmm, mcyCap, cross };
     checks.push({
       id: "combine-section", label: "Cross-section under compression and moments", clause: "8.78",
       status: cross <= 1 ? "pass" : "fail", util: cross, demand: cross, capacity: 1, unit: "",
@@ -1135,6 +1176,10 @@ export function design(input) {
           const one = axialN / pcxResistance + kxx * mxNmm / mbUse + kxy * myNmm / mcyUse;
           const two = axialN / pcyResistance + kyx * mxNmm / mbUse + kyy * myNmm / mcyUse;
           const util = Math.max(one, two);
+          trace.buckling = {
+            clause: "8.9.3", one, two, util, kxx, kyy, kxy, kyx, cmx, cmy, cmLT, rx, ry,
+            lamBarX, lamBarY, plastic, mbUse, mcyUse, axialN, pcxResistance, pcyResistance, mxNmm, myNmm,
+          };
           const factorText = susceptible
             ? `Table 8.11, ${plastic ? "plastic" : "elastic"} factors. kyx is for a member susceptible to torsional deformations. kxx = ${kxx.toFixed(3)}, kxy = ${kxy.toFixed(3)}, kyy = ${kyy.toFixed(3)}, kyx = ${kyx.toFixed(3)}. CmLT = ${cmLT.toFixed(2)}. Cmx = ${cmx.toFixed(2)}.`
             : `Table 8.10, ${plastic ? "plastic" : "elastic"} factors. kxx = ${kxx.toFixed(3)}, kyy = ${kyy.toFixed(3)}, kxy = ${kxy.toFixed(3)}, kyx = ${kyx.toFixed(3)}. Cmx = ${cmx.toFixed(2)}.`;
@@ -1173,6 +1218,10 @@ export function design(input) {
               second = axialN / pcMin + mlt * mxUse / mb + myFactor * myUse / elasticY;
             }
             const util = Math.max(first, second);
+            trace.buckling = {
+              clause: "8.9.2", first, second, util, ampX, ampY, mxUse, myUse, pcMin,
+              elasticX, elasticY, mxFactor, myFactor, mlt, axialN, mb,
+            };
             checks.push({
               id: "combine-buckling", label: "Member buckling interaction", clause: "8.9.2",
               status: util <= 1 ? "pass" : "fail", util, demand: util, capacity: 1, unit: "",
@@ -1216,5 +1265,6 @@ export function design(input) {
     utilization,
     checks,
     leLT,
+    trace,
   };
 }

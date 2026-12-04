@@ -1,4 +1,5 @@
 import { designBeam } from "./cop2013.js";
+import { bindPdfDownload } from "./pdf-button.js";
 import { createFieldBook, keepFormDraft } from "./field-edit.js";
 
 const form = document.querySelector("#beam-form");
@@ -19,6 +20,7 @@ const linkSpacing = document.querySelector("#prov-link-spacing");
 const linkLegs = document.querySelector("#prov-link-legs");
 
 let userProvided = false;
+let latestResult = null;
 const fields = createFieldBook();
 const providedInputs = [
   tensionSize, tensionCount, compressionSize, compressionCount, linkSize, linkSpacing, linkLegs,
@@ -74,10 +76,19 @@ function render() {
     summary.innerHTML = `<div class="alert">Enter the full section, materials and forces. βb, service moment, span and the clear distance between lateral restraints may be left blank. Blank torsion is taken as zero.</div>`;
     detail.innerHTML = "";
     panel.hidden = true;
+    latestResult = {
+      ok: false,
+      status: "Incomplete",
+      input: numeric,
+      checks: [{ status: "incomplete", clause: "Input", detail: "Enter the full section, materials and forces before the calculation can be written." }],
+      steps: [],
+      notes: [],
+    };
     return;
   }
   if (userProvided) numeric.provided = readProvidedFields();
   const result = designBeam(numeric);
+  latestResult = result;
   const parts = renderResult(result);
   summary.innerHTML = parts.summary;
   detail.innerHTML = parts.detail;
@@ -386,5 +397,9 @@ providedReset.addEventListener("click", () => {
   userProvided = false;
   fields.releaseAll(providedInputs);
   render();
+});
+bindPdfDownload(async (mark) => {
+  const { buildBeamSheet } = await import("./pdf-report.js");
+  return buildBeamSheet(latestResult, mark);
 });
 render();

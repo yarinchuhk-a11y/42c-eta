@@ -210,7 +210,13 @@
       </section>
     </form>
 
-    <div class="results" id="results" aria-live="polite"></div>
+    <div class="results">
+      <div class="pdf-bar">
+        <label class="pdf-mark"><span>Member mark</span><input id="member-mark" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
+        <button type="button" class="pdf-download" id="download-pdf">Download detailed calculation (PDF)</button>
+      </div>
+      <div id="results" aria-live="polite"></div>
+    </div>
 
     <footer class="foot">
       <p>Code of Practice for the Structural Use of Steel 2011 (2023 Edition), including amendments of April 2026.</p>

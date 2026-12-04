@@ -176,6 +176,42 @@ input:focus, select:focus { outline: 2px solid var(--steel); outline-offset: 1px
   font-size: 12px;
   line-height: 1.55;
 }
+
+.pdf-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  margin: 0 0 12px;
+}
+
+.pdf-mark {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 160px;
+  font-size: 13px;
+}
+
+.pdf-mark input {
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper-2);
+  color: inherit;
+}
+
+.pdf-download {
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--ink);
+  color: var(--paper-2);
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.pdf-download:disabled { opacity: 0.65; }
 .foot p { margin: 0 0 8px; }
 
 @media (max-width: 380px) {

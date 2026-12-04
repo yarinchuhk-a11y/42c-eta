@@ -1,4 +1,5 @@
 import { designColumn } from "./column1987.js";
+import { bindPdfDownload } from "./pdf-button.js";
 import { createFieldBook, keepFormDraft } from "../../rc-beam/js/field-edit.js";
 
 const form = document.querySelector("#column-form");
@@ -15,6 +16,7 @@ const linkSpacing = document.querySelector("#prov-link-spacing");
 const fields = createFieldBook();
 const inputs = [sizeInput, countInput, linkSize, linkSpacing];
 let userProvided = false;
+let latestResult = null;
 
 function valueOf(input) {
   return fields.textForCalculation(input) ?? input.value;
@@ -52,6 +54,9 @@ function render() {
     };
   }
   const result = designColumn(input);
+  latestResult = result.input?.error
+    ? { ...result, status: "Incomplete", checks: (result.checks || []).map((check) => ({ ...check, status: "incomplete" })) }
+    : result;
   const text = result.ok
     ? "The column meets the 1987 working-stress checks below."
     : "One or more 1987 checks fail. Do not treat this result as an adequate design.";
@@ -116,5 +121,9 @@ document.querySelector("#provided-reset").addEventListener("click", () => {
   userProvided = false;
   fields.releaseAll(inputs);
   render();
+});
+bindPdfDownload(async (mark) => {
+  const { buildColumnSheet } = await import("./pdf-report.js");
+  return buildColumnSheet(latestResult, mark);
 });
 render();

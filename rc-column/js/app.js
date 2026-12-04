@@ -1,4 +1,5 @@
 import { designColumn } from "./column2013.js";
+import { bindPdfDownload } from "./pdf-button.js";
 import { createFieldBook, keepFormDraft } from "../../rc-beam/js/field-edit.js";
 
 const form = document.querySelector("#column-form");
@@ -13,6 +14,7 @@ const barSize = document.querySelector("#prov-bar-size");
 const barCount = document.querySelector("#prov-bar-count");
 
 let userProvided = false;
+let latestResult = null;
 const fields = createFieldBook();
 const providedInputs = [barSize, barCount];
 
@@ -68,6 +70,14 @@ function render() {
       summary.innerHTML = `<div class="alert">Enter the section, clear height, materials, axial force and both end moments. Shear may be left blank.</div>`;
       detail.innerHTML = "";
       panel.hidden = true;
+      latestResult = {
+        ok: false,
+        status: "Incomplete",
+        input: raw,
+        checks: [{ status: "incomplete", clause: "Input", detail: "Enter the section, clear height, materials, axial force and end moments before the calculation can be written." }],
+        steps: [],
+        notes: [],
+      };
       return;
     }
   }
@@ -79,6 +89,7 @@ function render() {
     }
   }
   const result = designColumn(raw);
+  latestResult = result;
   const parts = renderResult(result);
   summary.innerHTML = parts.summary;
   detail.innerHTML = parts.detail;
@@ -286,5 +297,9 @@ providedReset.addEventListener("click", () => {
   userProvided = false;
   fields.releaseAll(providedInputs);
   update();
+});
+bindPdfDownload(async (mark) => {
+  const { buildColumnSheet } = await import("./pdf-report.js");
+  return buildColumnSheet(latestResult, mark);
 });
 update();

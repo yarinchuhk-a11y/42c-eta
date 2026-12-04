@@ -1,5 +1,6 @@
 import { SECTIONS } from "./sections.js";
 import { design } from "./cop-steel.js";
+import { bindPdfDownload } from "./pdf-button.js";
 import { createFieldBook, keepFormDraft } from "./field-edit.js";
 
 const FAMILIES = [
@@ -16,6 +17,7 @@ const FAMILIES = [
 
 const form = document.querySelector("#steel-form");
 const results = document.querySelector("#results");
+let latestSheet = { result: null, section: null, input: {} };
 const fields = createFieldBook();
 keepFormDraft(form);
 
@@ -72,12 +74,21 @@ function numberFrom(name, fallback) {
 function render() {
   const section = SECTIONS.find((item) => item.id === sectionSelect.value);
   if (!section) {
+    latestSheet = {
+      result: {
+        status: "Incomplete",
+        checks: [{ status: "incomplete", clause: "Input", detail: "No section matches that filter." }],
+        trace: {},
+      },
+      section: null,
+      input: {},
+    };
     results.innerHTML = `<div class="verdict incomplete"><strong>Incomplete</strong><p>No section matches that filter.</p></div>`;
     return;
   }
   const span = numberFrom("span", 0);
   const serviceLoad = numberFrom("serviceLoad", 0);
-  const output = design({
+  const input = {
     section,
     grade: form.elements.grade.value,
     finish: form.elements.finish.value,
@@ -117,7 +128,9 @@ function render() {
       support: form.elements.support.value,
       finish: form.elements.deflectionFinish.value,
     } : null,
-  });
+  };
+  const output = design(input);
+  latestSheet = { result: output, section, input };
   const status = output.status.toLowerCase();
   const util = Number.isFinite(output.utilization) ? `${(output.utilization * 100).toFixed(0)}%` : "—";
   const rows = output.checks.map((item) => {
@@ -163,6 +176,10 @@ form.addEventListener("input", (event) => {
   render();
 });
 form.addEventListener("change", render);
+bindPdfDownload(async (mark) => {
+  const { buildSectionSheet } = await import("./pdf-report.js");
+  return buildSectionSheet(latestSheet.result, mark, { section: latestSheet.section, input: latestSheet.input });
+});
 form.addEventListener("focusout", (event) => {
   if (fields.finishEdit(event.target)) render();
 });
