@@ -13,7 +13,10 @@
      latitude 22.33821  longitude 114.19917
    Lift minutes are never added into the walking duration.
 
-   Walking time comes from a pedestrian route (duration + geometry).
+   Walking time prefers the Lands Department 3D Pedestrian Network
+   (PedRoute solve). Total_Time on that service is minutes and is
+   multiplied by 60; the official number is kept as returned.
+   OpenStreetMap foot routers are used only when that route fails.
    A driving-speed result is rejected so it cannot be shown as a walk.
    This file does not know the 13-minute or 5-minute leave-ahead rules.
 */
@@ -47,9 +50,13 @@
     liftMinHigh: 5
   };
 
-  // FOSSGIS hosts a real foot profile. router.project-osrm.org's "foot"
-  // service returns driving speeds, so it is not listed here.
+  // Lands Department 3D Pedestrian Network is preferred. Its Time
+  // attribute is esriNAUMinutes and its Length attribute is metres.
+  // FOSSGIS hosts a real foot profile used only as a fallback.
+  // router.project-osrm.org's "foot" service returns driving speeds,
+  // so it is not listed here.
   var ROUTERS = {
+    hkPed: "https://mapapi.hkmapservice.gov.hk/PedRoute/NAServer/route/solve",
     osrmFoot: "https://routing.openstreetmap.de/routed-foot/route/v1/foot/",
     valhalla: "https://valhalla1.openstreetmap.de/route"
   };
@@ -159,6 +166,35 @@
     if (legs[0] && typeof legs[0].shape === "string") coords = decodePolyline(legs[0].shape, 6);
     var meters = Number(summary.length) * 1000;
     return acceptWalk(Number(summary.time), meters, coords);
+  }
+
+  // routes.features[0].attributes.Total_Time is official minutes.
+  // Multiply by 60 and do not round it into a clock time.
+  // geometry.paths are [lng, lat, ...]; extra Z/M ordinates are ignored.
+  function parseHkPed(payload) {
+    if (!payload || payload.error) return null;
+    var features = payload.routes && payload.routes.features;
+    if (!Array.isArray(features) || !features[0]) return null;
+    var feature = features[0];
+    var attrs = feature.attributes;
+    if (!attrs) return null;
+    var coords = [];
+    var paths = feature.geometry && feature.geometry.paths;
+    if (Array.isArray(paths)) {
+      for (var p = 0; p < paths.length; p++) {
+        var path = paths[p];
+        if (!Array.isArray(path)) continue;
+        for (var i = 0; i < path.length; i++) {
+          var pair = path[i];
+          if (!pair || pair.length < 2) continue;
+          coords.push([Number(pair[1]), Number(pair[0])]);
+        }
+      }
+    }
+    var accepted = acceptWalk(Number(attrs.Total_Time) * 60, Number(attrs.Total_Length), coords);
+    if (!accepted) return null;
+    accepted.provider = "hkped";
+    return accepted;
   }
 
   function verdict(nowMs, etaMs, walkSeconds) {
@@ -327,6 +363,7 @@
     acceptWalk: acceptWalk,
     parseOsrm: parseOsrm,
     parseValhalla: parseValhalla,
+    parseHkPed: parseHkPed,
     decodePolyline: decodePolyline,
     verdict: verdict,
     describeVerdict: describeVerdict,
