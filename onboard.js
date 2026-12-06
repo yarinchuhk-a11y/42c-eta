@@ -15,7 +15,7 @@
 
    返工 (outbound, dir O, bound 1) boards at 長安 seq 9. This direction
    does not serve 鑽石山站（龍翔道） / 52A8DA8958AFCCA6. The official
-   stop nearest 萬禧廣場 is 新蒲崗四美街 seq 23, stop 5D1E6432755E4F5F
+   stop nearest 萬迪廣場 is 新蒲崗四美街 seq 23, stop 5D1E6432755E4F5F
    (about 170 m from the office; 鑽石山站 is about 330 m and is only
    on the opposite direction).
 
@@ -120,7 +120,7 @@
       journeyFallbackSec: 1757,
       etaUrl: etaUrl("5D1E6432755E4F5F"),
       alightName: "新蒲崗四美街",
-      alightNote: "42C 往藍田經新蒲崗。落車站係新蒲崗四美街，近萬禧廣場。呢個方向唔停鑽石山站（龍翔道）。",
+      alightNote: "42C 往藍田經新蒲崗。落車站係新蒲崗四美街，近萬迪廣場。呢個方向唔停鑽石山站（龍翔道）。",
       stops: WORK_STOPS
     }
   };
@@ -348,6 +348,38 @@
     return "仲有 " + Math.floor(sec / 60) + " 分鐘";
   }
 
+  function stopProgressInfo(fix, stops) {
+    var empty = { placed: false, remainingStops: null, nextStop: null, atAlight: false, text: "" };
+    if (!stops || stops.length < 2) return empty;
+    if (!fix || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lng)) return empty;
+    var place = placeOnRoute(fix, stops);
+    if (!place.onRoute) return empty;
+    var last = stops.length - 1;
+    if (place.nearStop && place.nearestStop >= last) {
+      return {
+        placed: true,
+        remainingStops: 0,
+        nextStop: stops[last].name,
+        atAlight: true,
+        text: "已經到咗落車站附近"
+      };
+    }
+    var nextIndex = place.nearStop ? place.nearestStop + 1 : place.seg + 1;
+    if (nextIndex > last) nextIndex = last;
+    var remaining = last - nextIndex + 1;
+    var next = stops[nextIndex];
+    var text = remaining <= 1
+      ? "下一站落車：" + next.name
+      : "仲有 " + remaining + " 個站 · 下一站：" + next.name;
+    return {
+      placed: true,
+      remainingStops: remaining,
+      nextStop: next.name,
+      atAlight: false,
+      text: text
+    };
+  }
+
   function describeAlight(resolved, opts) {
     var name = (opts && opts.stopName) || "落車站";
     var nowMs = opts ? opts.nowMs : 0;
@@ -397,6 +429,7 @@
     haversineMeters: haversineMeters,
     placeOnRoute: placeOnRoute,
     remainingPath: remainingPath,
+    stopProgressInfo: stopProgressInfo,
     detectBoarding: detectBoarding,
     resolveAlight: resolveAlight,
     describeAlight: describeAlight,

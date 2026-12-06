@@ -7,7 +7,7 @@
        lat 22.361453  long 114.103121  青衣轉車站 - 長安總站
 
    The office point is only used to notice that the GPS fix is still at
-   萬禧廣場 and to mention lift time separately. It is the
+   萬迪廣場 and to mention lift time separately. It is the
    Lands Department ALS address point for 大有街 3 號:
      GeoAddress 3856522127T20160405
      latitude 22.33821  longitude 114.19917
@@ -38,7 +38,7 @@
   };
 
   var OFFICE = {
-    name: "萬禧廣場",
+    name: "萬迪廣場",
     address: "大有街 3 號",
     lat: 22.33821,
     lng: 114.19917,
@@ -58,6 +58,10 @@
   var MAX_WALK_METERS = 40000;
   var MAX_WALK_SECONDS = 4 * 60 * 60;
   var LIVE_MATCH_MS = 150 * 1000;
+  // A timetable row and the live ETA that replaces it are the same trip
+  // when the stop arrival stays inside four minutes. This does not invent
+  // a clock time; it only keeps the detail page on that official row.
+  var SCHEDULE_MATCH_MS = 240 * 1000;
 
   function haversineMeters(a, b) {
     var R = 6371000;
@@ -249,7 +253,7 @@
 
   function describeLift(hint, v) {
     if (!hint || !hint.atOffice) return null;
-    var text = "你嘅位置喺萬禧廣場（大有街 3 號）附近。如果你仲喺大廈入面，升降機大約 "
+    var text = "你嘅位置喺萬迪廣場（大有街 3 號）附近。如果你仲喺大廈入面，升降機大約 "
       + OFFICE.liftMinLow + " 至 " + OFFICE.liftMinHigh
       + " 分鐘，未計入上面嘅行路時間。";
     if (hint.uncertain && hint.accuracyM != null) {
@@ -274,6 +278,24 @@
       for (var i = 0; i < cards.length; i++) {
         if (cards[i] && cards[i].source === "schedule" && cards[i].departureMs === snapshot.departureMs) return i;
       }
+      var target = Number.isFinite(snapshot.etaMs) ? snapshot.etaMs : snapshot.departureMs;
+      var best = -1;
+      var bestDelta = SCHEDULE_MATCH_MS + 1;
+      var second = SCHEDULE_MATCH_MS + 1;
+      for (var k = 0; k < cards.length; k++) {
+        var live = cards[k];
+        if (!live || live.source !== "live" || !Number.isFinite(live.etaMs)) continue;
+        var delta = Math.abs(live.etaMs - target);
+        if (delta > SCHEDULE_MATCH_MS) continue;
+        if (delta < bestDelta) {
+          second = bestDelta;
+          bestDelta = delta;
+          best = k;
+        } else if (delta < second) {
+          second = delta;
+        }
+      }
+      if (best >= 0 && bestDelta < second) return best;
       return -1;
     }
     if (snapshot.source === "live" && snapshot.etaMs) {
@@ -299,6 +321,7 @@
     ROUTERS: ROUTERS,
     MAX_WALK_MPS: MAX_WALK_MPS,
     LIVE_MATCH_MS: LIVE_MATCH_MS,
+    SCHEDULE_MATCH_MS: SCHEDULE_MATCH_MS,
     haversineMeters: haversineMeters,
     formatDuration: formatDuration,
     acceptWalk: acceptWalk,

@@ -53,11 +53,11 @@ test("both journeys use the official KMB stop that is actually on that direction
   assert.ok(work.stops.every(function (s) { return s.id !== "52A8DA8958AFCCA6"; }));
   assert.ok(home.stops.every(function (s) { return s.id !== "28725EBEC5C8EC40"; }));
   assert.match(work.alightNote, /新蒲崗四美街/);
-  assert.match(work.alightNote, /萬禧廣場/);
+  assert.match(work.alightNote, /萬迪廣場/);
   assert.match(work.alightNote, /唔停鑽石山站（龍翔道）/);
 });
 
-test("新蒲崗四美街 is the outbound stop next to 萬禧廣場", function () {
+test("新蒲崗四美街 is the outbound stop next to 萬迪廣場", function () {
   const sze = work.stops[work.stops.length - 1];
   const toOffice = Onboard.haversineMeters(office, sze);
   const toDiamond = Onboard.haversineMeters(office, home.stops[0]);
@@ -282,13 +282,50 @@ test("an in-progress trip without a live ETA does not grow a clock time", functi
   assert.equal(live.badge, "實時");
 });
 
-test("the page keeps the leave rules, asks for the bus button without a new location prompt, and is 版 6", function () {
+test("stopProgressInfo counts official stops still ahead and does not invent a clock time", function () {
+  const none = Onboard.stopProgressInfo(null, home.stops);
+  assert.equal(none.placed, false);
+  assert.equal(none.remainingStops, null);
+  assert.equal(none.text, "");
+
+  const offRoute = Onboard.stopProgressInfo(fixAt(office), home.stops);
+  assert.equal(offRoute.placed, false);
+  assert.equal(offRoute.atAlight, false);
+
+  const wong = home.stops.find(function (s) { return s.kmbName === "黃大仙轉車站-黃大仙廟"; });
+  const riding = Onboard.stopProgressInfo(fixAt(wong), home.stops);
+  assert.equal(riding.placed, true);
+  assert.equal(riding.atAlight, false);
+  assert.equal(riding.remainingStops, 13);
+  assert.equal(riding.nextStop, "摩士公園泳池");
+  assert.equal(riding.text, "仲有 13 個站 · 下一站：摩士公園泳池");
+  assert.doesNotMatch(riding.text, /\d{1,2}:\d{2}/);
+
+  const penultimate = home.stops[home.stops.length - 2];
+  const lastLeg = Onboard.stopProgressInfo(fixAt(penultimate), home.stops);
+  assert.equal(lastLeg.remainingStops, 1);
+  assert.equal(lastLeg.text, "下一站落車：青衣轉車站（長安總站）");
+
+  const arrived = Onboard.stopProgressInfo(fixAt(home.stops[home.stops.length - 1]), home.stops);
+  assert.equal(arrived.placed, true);
+  assert.equal(arrived.atAlight, true);
+  assert.equal(arrived.remainingStops, 0);
+  assert.equal(arrived.text, "已經到咗落車站附近");
+
+  const workPen = work.stops[work.stops.length - 2];
+  const workLast = Onboard.stopProgressInfo(fixAt(workPen), work.stops);
+  assert.equal(workLast.text, "下一站落車：新蒲崗四美街");
+  assert.equal(workLast.nextStop, "新蒲崗四美街");
+});
+
+test("the page keeps the leave rules, asks for the bus button without a new location prompt, and is 版 7", function () {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const walk = fs.readFileSync(path.join(__dirname, "..", "walk.js"), "utf8");
   const onboard = fs.readFileSync(path.join(__dirname, "..", "onboard.js"), "utf8");
   assert.match(html, /leaveAheadMin:\s*13/);
   assert.match(html, /leaveAheadMin:\s*5/);
-  assert.match(html, /版 6/);
+  assert.match(html, /版 7/);
+  assert.doesNotMatch(html, /版 6/);
   assert.doesNotMatch(html, /版 5/);
   assert.doesNotMatch(html, /版 3/);
   assert.match(html, /src="onboard\.js"/);
@@ -301,9 +338,11 @@ test("the page keeps the leave rules, asks for the bus button without a new loca
   assert.match(click, /未上車/);
   assert.doesNotMatch(click, /geolocation|startGeo|getCurrentPosition|watchPosition/);
   for (const file of [html, walk, onboard]) {
-    assert.match(file, /萬禧廣場/);
-    for (const banned of ["萬禎", "萬禅", "萬禊", "萬福", "萬禇", "萬廸", "萬禛", "萬迪"]) {
-      assert.equal(file.includes(banned), false, banned);
+    const names = file.match(/萬.廣場/g) || [];
+    assert.ok(names.length > 0);
+    for (const name of names) {
+      assert.equal(name, "萬迪廣場");
+      assert.equal(name.codePointAt(1), 0x8FEA);
     }
   }
 });
