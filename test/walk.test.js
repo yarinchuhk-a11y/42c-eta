@@ -154,12 +154,41 @@ test("a live ETA update within two and a half minutes stays on the same bus", fu
   ), 0);
 });
 
+test("a schedule trip stays on the closest unique live ETA within four minutes", function () {
+  assert.equal(Walk.SCHEDULE_MATCH_MS, 4 * 60 * 1000);
+  const dep = 1_000_000;
+  const eta = dep + 20 * 60 * 1000;
+  const snapshot = { source: "schedule", departureMs: dep, etaMs: eta };
+  assert.equal(Walk.matchBus(snapshot, [
+    { source: "live", etaMs: dep }
+  ]), -1);
+  assert.equal(Walk.matchBus(snapshot, [
+    { source: "live", etaMs: eta + 2 * 60 * 1000 }
+  ]), 0);
+  assert.equal(Walk.matchBus(snapshot, [
+    { source: "live", etaMs: eta + 90 * 1000 },
+    { source: "live", etaMs: eta + 30 * 1000 }
+  ]), 1);
+  assert.equal(Walk.matchBus(snapshot, [
+    { source: "live", etaMs: eta + 60 * 1000 },
+    { source: "live", etaMs: eta - 60 * 1000 }
+  ]), -1);
+  assert.equal(Walk.matchBus(snapshot, [
+    { source: "live", etaMs: eta + 5 * 60 * 1000 }
+  ]), -1);
+  assert.equal(Walk.matchBus(snapshot, [
+    { source: "schedule", departureMs: dep, etaMs: eta },
+    { source: "live", etaMs: eta }
+  ]), 0);
+});
+
 test("the page still leaves the 13- and 5-minute rules alone and asks for GPS only from a bus", function () {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const walk = fs.readFileSync(path.join(__dirname, "..", "walk.js"), "utf8");
   assert.match(html, /leaveAheadMin:\s*13/);
   assert.match(html, /leaveAheadMin:\s*5/);
-  assert.match(html, /版 6/);
+  assert.match(html, /版 7/);
+  assert.doesNotMatch(html, /版 6/);
   assert.doesNotMatch(html, /版 5/);
   assert.doesNotMatch(html, /版 3/);
   assert.doesNotMatch(html, /版 2/);
