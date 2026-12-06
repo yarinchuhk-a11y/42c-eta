@@ -182,16 +182,115 @@ test("a schedule trip stays on the closest unique live ETA within four minutes",
   ]), 0);
 });
 
+test("parseHkPed keeps an official Lands Department pedestrian route", function () {
+  const payload = {
+    messages: [],
+    routes: {
+      geometryType: "esriGeometryPolyline",
+      spatialReference: { wkid: 4326, latestWkid: 4326 },
+      features: [{
+        attributes: {
+          Name: "Location 1 - Location 2",
+          Total_Time: 7.25,
+          Total_Length: 520.5
+        },
+        geometry: {
+          paths: [
+            [
+              [114.19917, 22.33821, 7.0, 0],
+              [114.2005, 22.3388],
+              [114.2012, 22.3391, 8.5]
+            ],
+            [
+              [114.2012, 22.3391],
+              [114.202191, 22.339246, 10.7, 520.5]
+            ]
+          ]
+        }
+      }]
+    }
+  };
+  const route = Walk.parseHkPed(payload);
+  assert.ok(route);
+  assert.equal(route.provider, "hkped");
+  assert.equal(route.durationSec, 7.25 * 60);
+  assert.equal(route.distanceM, 520.5);
+  assert.equal(route.coords.length, 5);
+  assert.deepEqual(route.coords[0], [22.33821, 114.19917]);
+  assert.deepEqual(route.coords[2], [22.3391, 114.2012]);
+  assert.deepEqual(route.coords[4], [22.339246, 114.202191]);
+  assert.ok(route.distanceM / route.durationSec < Walk.MAX_WALK_MPS);
+});
+
+test("parseHkPed multiplies official minutes by 60 and does not round the clock", function () {
+  const minutes = 9.868941719622764;
+  const route = Walk.parseHkPed({
+    routes: {
+      features: [{
+        attributes: { Total_Time: minutes, Total_Length: 592.136503177366 },
+        geometry: { paths: [[[114.199055058, 22.338030845], [114.202213116, 22.339283782]]] }
+      }]
+    }
+  });
+  assert.ok(route);
+  assert.equal(route.durationSec, minutes * 60);
+  assert.notEqual(route.durationSec, Math.round(minutes) * 60);
+  assert.notEqual(route.durationSec, Math.round(minutes * 60));
+});
+
+test("parseHkPed rejects error payloads and routes acceptWalk would refuse", function () {
+  assert.equal(Walk.parseHkPed(null), null);
+  assert.equal(Walk.parseHkPed({
+    error: {
+      code: 400,
+      extendedCode: -2147024809,
+      message: "Invalid or missing input parameters.",
+      details: ["Invalid input coordinates [bad]."]
+    }
+  }), null);
+  assert.equal(Walk.parseHkPed({ routes: { features: [] } }), null);
+  assert.equal(Walk.parseHkPed({
+    routes: { features: [{ geometry: { paths: [] } }] }
+  }), null);
+  assert.equal(Walk.parseHkPed({
+    routes: {
+      features: [{
+        attributes: { Total_Time: "nope", Total_Length: 400 },
+        geometry: { paths: [[[114.2, 22.34]]] }
+      }]
+    }
+  }), null);
+  assert.equal(Walk.parseHkPed({
+    routes: {
+      features: [{
+        attributes: { Total_Time: 1, Total_Length: 5000 },
+        geometry: { paths: [[[114.19917, 22.33821], [114.202191, 22.339246]]] }
+      }]
+    }
+  }), null);
+});
+
 test("the page still leaves the 13- and 5-minute rules alone and asks for GPS only from a bus", function () {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const walk = fs.readFileSync(path.join(__dirname, "..", "walk.js"), "utf8");
   assert.match(html, /leaveAheadMin:\s*13/);
   assert.match(html, /leaveAheadMin:\s*5/);
-  assert.match(html, /版 7/);
+  assert.match(html, /const APP_VERSION = 8/);
+  assert.match(html, /版 8/);
+  assert.doesNotMatch(html, /版 7/);
   assert.doesNotMatch(html, /版 6/);
   assert.doesNotMatch(html, /版 5/);
   assert.doesNotMatch(html, /版 3/);
   assert.doesNotMatch(html, /版 2/);
+  assert.match(html, /地政總署步行路線/);
+  assert.match(html, /步行路線優先採用香港地政總署 3D 行人網絡（後備用 OpenStreetMap），計行路時唔會儲存你嘅位置。/);
+  const hkAt = html.indexOf("Walk.ROUTERS.hkPed");
+  const osrmAt = html.indexOf("Walk.ROUTERS.osrmFoot");
+  const valAt = html.indexOf("Walk.ROUTERS.valhalla");
+  assert.ok(hkAt > 0 && hkAt < osrmAt && osrmAt < valAt);
+  assert.match(html, /HK_PED_TIMEOUT_MS = 7 \* 1000/);
+  assert.match(html, /loadRoute\(hkPed, Walk\.parseHkPed, HK_PED_TIMEOUT_MS\)/);
+  assert.match(walk, /mapapi\.hkmapservice\.gov\.hk\/PedRoute\/NAServer\/route\/solve/);
   assert.match(html, /watchPosition/);
   assert.match(html, /startGeo\(\)/);
   assert.doesNotMatch(html, /loadEta\(false\);\s*\n\s*startGeo/);

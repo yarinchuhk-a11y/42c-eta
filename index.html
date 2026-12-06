@@ -767,7 +767,7 @@
     </main>
 
     <footer id="footerNote">
-      實時到站來自九巴。離開時間過咗但未到上車站會標「趕唔切」。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 7。
+      實時到站來自九巴。離開時間過咗但未到上車站會標「趕唔切」。已經開出、未超過九巴公布由上車站去落車站行車時間嘅班次會標「已開出」。趕得切嘅「時間表」用運輸署總站開出時間加九巴行車時間。畫面約每 60 秒自動更新。上到車之後顯示 42C 路線同預計落車時間（九巴落車站實時到站；未有實時就唔估鐘點）。版 8。
     </footer>
   </div>
 
@@ -842,10 +842,11 @@
     const Walk = window.ETA42CWalk;
     const Onboard = window.ETA42COnboard;
     const TZ = Core.TZ;
-    const APP_VERSION = 7;
+    const APP_VERSION = 8;
     const REFRESH_MS = 60 * 1000;
     const API_TIMEOUT_MS = 10 * 1000;
     const ROUTE_TIMEOUT_MS = 6 * 1000;
+    const HK_PED_TIMEOUT_MS = 7 * 1000;
     const JOURNEY_TTL_MS = 20 * 60 * 1000;
     const PAST_GRACE_MS = Core.PAST_GRACE_MS;
     const MODE_KEY = "eta42c-mode";
@@ -1988,9 +1989,9 @@
       }, 250);
     }
 
-    async function loadRoute(url, parse) {
+    async function loadRoute(url, parse, timeoutMs) {
       const ctrl = new AbortController();
-      const timer = setTimeout(function () { ctrl.abort(); }, ROUTE_TIMEOUT_MS);
+      const timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || ROUTE_TIMEOUT_MS);
       try {
         const res = await fetch(url, {
           signal: ctrl.signal,
@@ -2021,6 +2022,17 @@
       const stopId = stop.id;
       walkLoading = true;
       paintDetail(new Date());
+      const hkPed = Walk.ROUTERS.hkPed
+        + "?stops=" + from.lng + "," + from.lat + ";" + stop.lng + "," + stop.lat
+        + "&impedanceAttributeName=Length&restrictionAttributeNames=Direction&outSR=4326&returnDirections=false&returnZ=false&f=json";
+      try {
+        const parsed = await loadRoute(hkPed, Walk.parseHkPed, HK_PED_TIMEOUT_MS);
+        if (gen !== routeGen || !detail || detail.stop.id !== stopId) return;
+        applyRoute(parsed);
+        return;
+      } catch (errHk) {
+        if (gen !== routeGen || !detail || detail.stop.id !== stopId) return;
+      }
       const osrm = Walk.ROUTERS.osrmFoot
         + from.lng + "," + from.lat + ";"
         + stop.lng + "," + stop.lat
@@ -2442,7 +2454,10 @@
 
       let caption = "未有你嘅位置，地圖只顯示車站。";
       if (!window.L) caption = "地圖元件載入唔到。";
-      else if (userFix && walkRoute) caption = "步行路線約 " + Math.round(walkRoute.distanceM) + " 米" + (walkLoading ? "，更新緊。" : "。");
+      else if (userFix && walkRoute) {
+        const source = walkRoute.provider === "hkped" ? "地政總署步行路線" : "OpenStreetMap 步行路線";
+        caption = source + "約 " + Math.round(walkRoute.distanceM) + " 米" + (walkLoading ? "，更新緊。" : "。");
+      }
       else if (userFix && walkError) caption = "未有步行路線，圖上虛線只係直線。";
       else if (userFix) caption = "計緊步行路線…";
       setText("mapCaption", caption);
@@ -2476,7 +2491,7 @@
 
       let foot = "呢頁用你而家嘅定位計行去車站，同張卡「到站減 " + currentMode().leaveAheadMin + " 分鐘」係兩件事。";
       if (userFix && userFix.accuracy != null) foot += "定位誤差約 " + Math.round(userFix.accuracy) + " 米。";
-      foot += "計行路時會將你嘅位置同車站交俾公開步行路線服務，呢頁唔會儲存。" + versionText();
+      foot += "步行路線優先採用香港地政總署 3D 行人網絡（後備用 OpenStreetMap），計行路時唔會儲存你嘅位置。" + versionText();
       setText("detailFoot", foot);
     }
 

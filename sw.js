@@ -3,7 +3,7 @@
    Leaflet and the home-screen icons are cache-first.
    Cross-origin ETA, timetable, map-tile and walking-route requests
    are left to the page. */
-const CACHE = "eta42c-v7";
+const CACHE = "eta42c-v8";
 const PRECACHE = [
   "./",
   "./index.html",

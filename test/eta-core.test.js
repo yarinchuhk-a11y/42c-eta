@@ -402,10 +402,12 @@ test("the page still uses 13 minutes for 放工 and 5 minutes for 返工", funct
   assert.match(html, /rideJourneySec:/);
   assert.doesNotMatch(html, /最多留一班/);
   assert.match(html, /最多留最近三班/);
-  assert.match(html, /版 7/);
+  assert.match(html, /版 8/);
+  assert.doesNotMatch(html, /版 7/);
   assert.doesNotMatch(html, /版 6/);
   assert.doesNotMatch(html, /版 5/);
-  assert.match(sw, /eta42c-v7/);
+  assert.match(sw, /eta42c-v8/);
+  assert.doesNotMatch(sw, /eta42c-v7/);
   assert.doesNotMatch(sw, /eta42c-v6/);
   assert.doesNotMatch(sw, /eta42c-v5/);
   assert.match(html, /\.wrap \{ max-width: 430px; margin: 0 auto; \}/);
