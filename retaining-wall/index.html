@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1915">
+  <meta name="description" content="Gravity and reinforced-concrete cantilever retaining walls to Geoguide 1 (GEO, 2020).">
+  <title>Retaining Wall Design</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Geoguide 1 · GEO 2020</p>
+        <h1>Retaining wall design</h1>
+        <p class="edition">Gravity and RC cantilever walls · partial factors</p>
+      </div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36">
+          <path d="M8 30h20" fill="none" stroke="#1c1915" stroke-width="1.4"/>
+          <path d="M14 30V12h4l8 18" fill="none" stroke="#1c1915" stroke-width="1.4"/>
+          <path d="M18 12h12l-6 10H18z" fill="#d9d0c2" stroke="#3d4c57" stroke-width="1"/>
+        </svg>
+      </div>
+    </header>
+
+    <nav class="app-nav" aria-label="Calculators">
+      <a href="../rc-slab/">Slab</a>
+      <a href="../rc-beam/">Beam</a>
+      <a href="../rc-column/">Column</a>
+      <a href="./" aria-current="page">Wall</a>
+    </nav>
+
+    <p class="lede">External stability of a mass-concrete gravity wall, or of an L-shaped or inverted-T cantilever, to Geoguide 1 (2020). The guide uses partial factors from Tables 6 and 7. After those factors are applied, a check passes at a resistance ratio of 1. This is not the single factor of safety used in the 1982 edition.</p>
+
+    <form id="wall-form" autocomplete="off">
+      <section class="panel">
+        <h2>Wall</h2>
+        <div class="grid">
+          <label class="field wide"><span>Wall type</span>
+            <select name="wallType" aria-label="Wall type">
+              <option value="rc" selected>RC L or inverted T</option>
+              <option value="gravity">Mass concrete gravity</option>
+            </select>
+          </label>
+          <label class="field"><span>Retained height <i class="sym">H</i></span>
+            <span class="control"><input name="H" inputmode="decimal" value="4"><small>m</small></span>
+          </label>
+          <label class="field rc-only"><span>Base thickness</span>
+            <span class="control"><input name="tb" inputmode="decimal" value="0.4"><small>m</small></span>
+          </label>
+          <label class="field rc-only"><span>Stem thickness</span>
+            <span class="control"><input name="ts" inputmode="decimal" value="0.35"><small>m</small></span>
+          </label>
+          <label class="field rc-only"><span>Toe length</span>
+            <span class="control"><input name="toe" inputmode="decimal" value="0.7"><small>m</small></span>
+          </label>
+          <label class="field rc-only"><span>Heel length</span>
+            <span class="control"><input name="heel" inputmode="decimal" value="1.8"><small>m</small></span>
+          </label>
+          <label class="field grav-only"><span>Base width <i class="sym">B</i></span>
+            <span class="control"><input name="B" inputmode="decimal" value="3.2"><small>m</small></span>
+          </label>
+          <label class="field grav-only"><span>Top width</span>
+            <span class="control"><input name="topWidth" inputmode="decimal" value="2"><small>m</small></span>
+          </label>
+          <label class="field grav-only wide"><span>Front offset at the top</span>
+            <span class="control"><input name="frontOffset" inputmode="decimal" value="0.4"><small>m</small></span>
+          </label>
+          <label class="field"><span>Concrete unit weight</span>
+            <span class="control"><input name="gammaConcrete" inputmode="decimal" value="24"><small>kN/m³</small></span>
+          </label>
+        </div>
+        <p class="hint rc-only">H is measured from the ground at the stem to the underside of the base or blinding (§9.2.3). Toe length 0 is an L-shaped wall. The heel is the base behind the stem. §10.2 treats the wall and the soil back to the vertical plane at the heel as one block.</p>
+        <p class="hint grav-only">The back face runs from the heel of the base to the top. Figure 17 α is negative when that face leans into the fill and the base is the wider end. Section 9.2.3 describes that back batter, for example 1 in 6.</p>
+        <p class="hint">Concrete unit weight is a selected value. Table 7 sets its partial factor at 1 and does not prescribe the weight.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Backfill and surcharge</h2>
+        <div class="grid">
+          <label class="field"><span>Bulk unit weight <i class="sym">γ</i></span>
+            <span class="control"><input name="gamma" inputmode="decimal" value="19"><small>kN/m³</small></span>
+          </label>
+          <label class="field"><span>Friction angle <i class="sym">φ′</i></span>
+            <span class="control"><input name="phi" inputmode="decimal" value="38"><small>°</small></span>
+          </label>
+          <label class="field"><span>Cohesion <i class="sym">c′</i></span>
+            <span class="control"><input name="c" inputmode="decimal" value="0"><small>kPa</small></span>
+          </label>
+          <label class="field"><span>Ground slope <i class="sym">β</i></span>
+            <span class="control"><input name="beta" inputmode="decimal" value="0"><small>°</small></span>
+          </label>
+          <label class="field wide"><span>Uniform surcharge <i class="sym">q</i></span>
+            <span class="control"><input name="q" inputmode="decimal" value="10"><small>kPa</small></span>
+          </label>
+          <label class="option wide"><input type="checkbox" name="settle"> The wall may settle relative to the fill. Table 14 note 2 then sets wall friction to zero.</label>
+        </div>
+        <p class="hint">Positive β rises away from the wall. For an RC wall, δ on the virtual back is the slope, but not more than φ′/2 (Table 14, §5.11.2). Rankine theory is not used if the slope is steeper than that (§6.5.1). Section 7.2.1 asks for at least 10 kPa around the wall unless the site makes that unnecessary. Table 16 gives 10 kPa per storey for buildings with shallow foundations, and 5 kPa for an isolated footpath. Highway loads are taken from the Structures Design Manual, not from this page.</p>
+        <p class="hint">For backfill that meets Table 4, §5.5.3 says a c′ = 0 model is generally sufficient. The 38° and 19 kN/m³ shown here are the lower end of the Table 8 range for compacted fill. They are illustrative, not a site assessment.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Foundation</h2>
+        <div class="grid">
+          <label class="field"><span>Foundation <i class="sym">φ′</i></span>
+            <span class="control"><input name="phiFound" inputmode="decimal" value="36"><small>°</small></span>
+          </label>
+          <label class="field"><span>Foundation <i class="sym">c′</i></span>
+            <span class="control"><input name="cFound" inputmode="decimal" value="0"><small>kPa</small></span>
+          </label>
+          <label class="field"><span>Foundation <i class="sym">γ</i></span>
+            <span class="control"><input name="gammaFound" inputmode="decimal" value="19"><small>kN/m³</small></span>
+          </label>
+          <label class="field"><span>Selected base friction <i class="sym">δb</i></span>
+            <span class="control"><input name="phiCv" inputmode="decimal" value="34"><small>°</small></span>
+          </label>
+          <label class="field"><span>Soil depth in front</span>
+            <span class="control"><input name="embedment" inputmode="decimal" value="0.4"><small>m</small></span>
+          </label>
+          <label class="field grav-only"><span>Wall friction on the back</span>
+            <select name="deltaMode" aria-label="Wall friction">
+              <option value="table14" selected>Table 14 maximum, 2φ′/3</option>
+              <option value="entered">Entered value, not above 2φ′/3</option>
+            </select>
+          </label>
+          <label class="field grav-only" id="delta-field" hidden><span>Entered <i class="sym">δ</i></span>
+            <span class="control"><input name="delta" inputmode="decimal" value="0"><small>°</small></span>
+          </label>
+          <label class="option wide"><input type="checkbox" name="usePassive"> Include passive resistance in front of the toe.</label>
+          <label class="option wide"><input type="checkbox" name="trench"> A trench at least 1 m deep is likely in front of the wall.</label>
+        </div>
+        <p class="hint">Without a shear key, §5.12 takes δb as φcv′ of the foundation. The partial factor is then applied to tan δb (Table 7, §4.3.4). Table 8 note 6 quotes lower-bound φcv′ of about 34° for insitu completely decomposed granite and about 30° for completely decomposed volcanics. The 34° above is that quoted lower bound, used only as an illustrative selected value. Figure 42 shear-key mechanisms are not checked.</p>
+        <p class="hint">Passive resistance uses Rankine’s coefficient on level ground with zero wall friction (Figure 39 note 3). Full passive resistance needs a large movement (§6.2.2). Where a trench is likely, Figure 39 note 2 and §3.8 deduct 1 m from the soil in front.</p>
+        <details class="details">
+          <summary>Front slope, base tilt and wall length</summary>
+          <div class="grid">
+            <label class="field"><span>Downward slope in front <i class="sym">β</i></span>
+              <span class="control"><input name="betaFront" inputmode="decimal" value="0"><small>°</small></span>
+            </label>
+            <label class="field"><span>Base tilt <i class="sym">ω</i></span>
+              <span class="control"><input name="omega" inputmode="decimal" value="0"><small>°</small></span>
+            </label>
+            <label class="field wide"><span>Wall length, blank for a long wall</span>
+              <span class="control"><input name="length" inputmode="decimal" value="" placeholder="Long wall"><small>m</small></span>
+            </label>
+          </div>
+          <p class="hint">Figure A1. Level ground and a level base use factors of 1. A positive front slope reduces the Figure A2 ground factors. Tilt uses ω in radians inside (1 − ω tan φ′)². Leave the length blank so shape factors stay at 1 and the inclination exponent mi is 2.</p>
+        </details>
+      </section>
+
+      <section class="panel">
+        <h2>Groundwater</h2>
+        <div class="grid">
+          <label class="field wide"><span>Water on the wall</span>
+            <select name="waterMode" aria-label="Water on the wall">
+              <option value="none" selected>None. Drained, water table not above the base</option>
+              <option value="hydrostatic">Static water table, vertical back</option>
+              <option value="components">Forces from a flow net, Figure 39</option>
+            </select>
+          </label>
+          <label class="field water-head"><span>Depth to water below the stem ground</span>
+            <span class="control"><input name="waterDepth" inputmode="decimal" value="4"><small>m</small></span>
+          </label>
+          <label class="field water-head"><span>Unit weight of water <i class="sym">γw</i></span>
+            <span class="control"><input name="gammaW" inputmode="decimal" value="9.81"><small>kN/m³</small></span>
+          </label>
+          <label class="field water-head wide"><span>Saturated unit weight, blank uses γ</span>
+            <span class="control"><input name="gammaSat" inputmode="decimal" value="" placeholder="Same as bulk"><small>kN/m³</small></span>
+          </label>
+          <label class="field water-user"><span>Horizontal water force <i class="sym">U1h</i></span>
+            <span class="control"><input name="U1h" inputmode="decimal" value="0"><small>kN/m</small></span>
+          </label>
+          <label class="field water-user"><span>Its height above the base <i class="sym">yu1</i></span>
+            <span class="control"><input name="yu1" inputmode="decimal" value="0"><small>m</small></span>
+          </label>
+          <label class="field water-user"><span>Vertical water force <i class="sym">U1v</i></span>
+            <span class="control"><input name="U1v" inputmode="decimal" value="0"><small>kN/m</small></span>
+          </label>
+          <label class="field water-user"><span>Its distance from the toe <i class="sym">xu1</i></span>
+            <span class="control"><input name="xu1" inputmode="decimal" value="0"><small>m</small></span>
+          </label>
+          <label class="field water-user"><span>Uplift <i class="sym">U2</i></span>
+            <span class="control"><input name="U2" inputmode="decimal" value="0"><small>kN/m</small></span>
+          </label>
+          <label class="field water-user"><span>Uplift distance from the toe <i class="sym">xu2</i></span>
+            <span class="control"><input name="xu2" inputmode="decimal" value="0"><small>m</small></span>
+          </label>
+        </div>
+        <p class="hint">Section 8.1 allows zero water pressure for a conventional gravity or RC wall with adequate drainage. With an inclined drain, §8.3.2 finds no pore pressure on the wall or on the failure surface, unless groundwater rises above the base, in which case uplift comes from a flow net. The static option is not that flow net: it uses equation 6.6 and a straight uplift from the heel head to zero at the toe. γw = 9.81 kN/m³ is the usual unit weight. Table 7 does not print a value.</p>
+      </section>
+
+      <section class="panel" id="structural-panel">
+        <h2>Actions for the RC stem and base</h2>
+        <div class="grid">
+          <label class="field wide"><span>Earth pressure for structural actions</span>
+            <select name="structural" aria-label="Earth pressure for structural actions">
+              <option value="at-rest" selected>At-rest, equation 6.1 or 6.2. Compaction still required</option>
+              <option value="active">Movement mobilises active pressure. Omit compaction</option>
+            </select>
+          </label>
+          <label class="field"><span>Compaction line load <i class="sym">Q1</i></span>
+            <span class="control"><input name="Q1" inputmode="decimal" value="" placeholder="Blank skips Figure 27"><small>kN/m</small></span>
+          </label>
+        </div>
+        <p class="hint">Table 20: structural design uses unfactored parameters, at-rest pressure, and compaction, unless movement is large enough for the active state. Figure 27 is Ingold’s diagram. Section 6.8 says that limiting Q1 to 10 kN/m generally keeps the compaction pressure under about 11 kPa. Moments and shears are reported here. Bar areas are not. Section 4.3.5 and §10.2 leave reinforcement to the structural code, in Hong Kong the Code of Practice for the Structural Use of Concrete.</p>
+      </section>
+
+      <button type="button" class="text-button" id="restore">Restore the illustrative example</button>
+    </form>
+
+    <div class="results">
+      <div id="output" aria-live="polite"></div>
+    </div>
+
+    <footer class="foot">
+      <p>To Geoguide 1, GEO (2020), Guide to Retaining Wall Design, continuously updated e-version released on 1 June 2020. Crib walls, gabion walls, counterfort and buttressed walls, reinforced fill (Geoguide 6) and embedded cantilevered walls (Chapter 11) are not calculated.</p>
+      <p><a href="https://www.cedd.gov.hk/eng/publications/geo/geoguides/geo-g1/">Geoguide 1 on the CEDD site</a></p>
+      <p>This is a calculation aid. It does not replace design review by a qualified engineer.</p>
+    </footer>
+  </main>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
