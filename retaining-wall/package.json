@@ -1,0 +1,9 @@
+{
+  "name": "geoguide1-retaining-wall",
+  "private": true,
+  "type": "module",
+  "description": "Gravity and reinforced-concrete cantilever retaining walls to Geoguide 1 (GEO, 2020).",
+  "scripts": {
+    "test": "node --test"
+  }
+}
